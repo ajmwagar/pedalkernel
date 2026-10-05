@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Replace each @...@ path with an absolute local path before installing. -->
+<plist version="1.0"><dict>
+<key>Label</key><string>dev.fpl.pedalkernel-plugin-discovery</string>
+<key>ProgramArguments</key><array>
+<string>@PUBLISHER_BINARY@</string>
+<string>@CONFIG_FILE@</string>
+</array>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><true/>
+<key>ThrottleInterval</key><integer>10</integer>
+<!-- Native probes may initialize Cocoa; run in the logged-in GUI session. -->
+<key>ProcessType</key><string>Interactive</string>
+<key>StandardErrorPath</key><string>@LOG_FILE@</string>
+<key>StandardOutPath</key><string>@LOG_FILE@</string>
+</dict></plist>
