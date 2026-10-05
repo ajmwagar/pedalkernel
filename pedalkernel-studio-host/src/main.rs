@@ -287,6 +287,21 @@ impl Runtime {
                 output_gain: self.output.configured_gain(),
                 output_muted: self.output.is_muted(),
             }),
+            HostCommand::LoadInstalledVst3 { instance, class_id } => {
+                anyhow::ensure!(self.audio.is_none(), "slot occupied; unload explicitly before loading another plugin");
+                let path = env::var_os("PEDALKERNEL_PLUGIN_MANIFEST")
+                    .context("installed loading requires PEDALKERNEL_PLUGIN_MANIFEST")?;
+                let manifest = pedalkernel_studio_host::installed::Manifest::read(Path::new(&path))?;
+                let (bundle, plugin) = manifest.resolve(&class_id, unibus::envelope::now_ms())?;
+                let role = match plugin.role {
+                    unibus_plugin::PluginRole::Instrument => pedalkernel_host_protocol::PluginRole::Instrument,
+                    unibus_plugin::PluginRole::Effect => pedalkernel_host_protocol::PluginRole::Effect,
+                    _ => anyhow::bail!("unknown plugin role cannot be loaded"),
+                };
+                self.output.set_muted(true);
+                self.execute(HostCommand::LoadVst3 { instance, class_id,
+                    bundle_path: bundle.to_str().context("non-UTF8 bundle path")?.into(), role })
+            }
             HostCommand::LoadVst3 {
                 instance,
                 class_id,
