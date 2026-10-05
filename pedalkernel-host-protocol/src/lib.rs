@@ -150,6 +150,12 @@ pub enum HostCommand {
         bundle_path: String,
         role: PluginRole,
     },
+    /// Resolve a class against the host-owned current scan; never accept a
+    /// remotely supplied filesystem path or implicitly replace an instance.
+    LoadInstalledVst3 {
+        instance: String,
+        class_id: String,
+    },
     SetParameter {
         instance: String,
         parameter_id: u32,
@@ -222,6 +228,19 @@ impl HostCommand {
                 bundle_path,
                 ..
             } if instance.is_empty() || class_id.is_empty() || bundle_path.is_empty() => {
+                Err(ContractError::MissingPluginIdentity)
+            }
+            Self::LoadInstalledVst3 { instance, class_id }
+                if instance.is_empty()
+                    || instance.len() > 128
+                    || !instance.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')
+                    })
+                    || class_id.len() != 32
+                    || !class_id
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || (b'A'..=b'F').contains(&byte)) =>
+            {
                 Err(ContractError::MissingPluginIdentity)
             }
             Self::InspectVst3 { bundle_path } if bundle_path.is_empty() => {
@@ -328,6 +347,23 @@ impl DelayLine {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn installed_load_is_strict_and_path_free() {
+        let valid = HostCommand::LoadInstalledVst3 {
+            instance: "slot-a".into(),
+            class_id: "ABCDEF019182FAEB566D624153675854".into(),
+        };
+        assert!(valid.validate().is_ok());
+        let mut value = serde_json::to_value(&valid).unwrap();
+        value["bundle_path"] = "/tmp/evil.vst3".into();
+        assert!(serde_json::from_value::<HostCommand>(value).is_err());
+        assert!(HostCommand::LoadInstalledVst3 {
+            instance: "../slot".into(),
+            class_id: "bad".into()
+        }
+        .validate()
+        .is_err());
+    }
     use super::*;
 
     #[test]
