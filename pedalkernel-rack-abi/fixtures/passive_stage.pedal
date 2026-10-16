@@ -1,0 +1,19 @@
+pedal "RackPassiveStage" {
+    supply 9V
+    components {
+        R1: resistor(10k)
+        C1: cap(100n)
+        C_shunt: cap(10n)
+        R2: resistor(10k)
+        R_out: resistor(10k)
+    }
+    nets {
+        in -> R1.a
+        R1.b -> C1.a
+        C1.b -> C_shunt.a, R2.a
+        C_shunt.b -> gnd
+        R2.b -> R_out.a
+        R_out.b -> out
+    }
+    controls {}
+}

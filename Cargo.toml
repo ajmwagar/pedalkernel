@@ -9,6 +9,7 @@ members = [
     "pedalkernel-host-protocol",
     "pedalkernel-editor-surface",
     "pedalkernel-studio-host",
+    "pedalkernel-rack-abi",
     "xtask",
 ]
 

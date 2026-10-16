@@ -1,0 +1,4 @@
+res/passive_stage.pedal
+build/
+plugin.dylib
+dist/

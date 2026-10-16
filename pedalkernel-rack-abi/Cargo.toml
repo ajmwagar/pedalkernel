@@ -1,0 +1,12 @@
+[package]
+name = "pedalkernel-rack-abi"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+description = "Experimental C ABI for a future Rack module using PedalKernel"
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+pedalkernel = { path = "../pedalkernel", default-features = false, features = ["std"] }
