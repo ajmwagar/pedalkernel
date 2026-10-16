@@ -1,0 +1,11 @@
+[package]
+name = "pedalkernel-rack-map"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+description = "Bounded Lua mapping profiles for a Rack VST3 host"
+
+[dependencies]
+mlua = { version = "0.10.5", features = ["lua54", "vendored", "serialize"] }
+pedalkernel-host-protocol = { path = "../pedalkernel-host-protocol" }
+serde = { version = "1", features = ["derive"] }
