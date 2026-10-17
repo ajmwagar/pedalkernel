@@ -16,9 +16,10 @@
 *   https://docs.pedalpcb.com/project/Dist250-PedalPCB.pdf
 *
 * House conventions (as legends decks):
-*   - Op-amp = ideal VCVS (gain 1e5). The real LM741 also rail-clips at max
-*     gain before the Ge shunt; not modeled here (documented simplification —
-*     final level is set by the Ge clamp either way).
+*   - Op-amp = bounded behavioral VCVS, open-loop gain 1e5 and nominal
+*     1.5..7.5 V output swing around VREF. This is a deterministic engineering
+*     reference, not a characterized LM741 macromodel: 9 V total supply is
+*     below the LM741's specified minimum 10 V operating supply.
 *   - VREF = ideal 4.5 V source (avoids the 0.5 s R100/C101 UIC settle; the
 *     engine's bias analysis is likewise instantaneous).
 *   - Power section (D100/C100/CLR/LED) omitted.
@@ -41,8 +42,8 @@ C2 v_in v_r2 10n
 R2 v_r2 v_pos 10k
 R3 v_pos v_ref 1meg
 
-* ---- Non-inverting gain stage (ideal VCVS op-amp) ----------------------------
-Eu1 v_u1out 0 v_pos v_neg 100000
+* ---- Non-inverting gain stage (bounded behavioral op-amp) -------------------
+Bu1 v_u1out 0 v=4.5+3*tanh(100000*(v(v_pos)-v(v_neg))/3)
 R4 v_neg v_u1out 1meg
 C3 v_neg v_c3 47n
 R1 v_c3 v_gain 4.7k

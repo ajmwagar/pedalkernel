@@ -95,7 +95,11 @@ fn rms(signal: &[f64]) -> f64 {
 fn run_bootstrap(name: &str, output_node: &str) {
     let circuit = spice_path(name);
     assert!(circuit.exists(), "{name}.spice not found at {circuit:?}");
+    let golden_path = golden_dir(name).join("sine_1k.npy");
+    bootstrap_deck(&circuit, output_node, &golden_path);
+}
 
+fn bootstrap_deck(circuit: &std::path::Path, output_node: &str, golden_path: &std::path::Path) {
     let config = SpiceConfig {
         sample_rate: SR as u32,
         oversample: OVERSAMPLE,
@@ -110,16 +114,15 @@ fn run_bootstrap(name: &str, output_node: &str) {
 
     let golden_output = runner
         .simulate(&circuit, &input_internal, output_node)
-        .unwrap_or_else(|e| panic!("ngspice simulation failed for {name} golden bootstrap: {e}"));
+        .unwrap_or_else(|e| panic!("ngspice simulation failed for {circuit:?}: {e}"));
 
-    let dir = golden_dir(name);
-    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("create golden/kits/{name}: {e}"));
-    let golden_path = dir.join("sine_1k.npy");
+    std::fs::create_dir_all(golden_path.parent().expect("golden parent"))
+        .expect("create golden directory");
     npy::write_f64(&golden_path, &golden_output)
-        .unwrap_or_else(|e| panic!("write {name} golden sine_1k.npy: {e}"));
+        .unwrap_or_else(|e| panic!("write golden {golden_path:?}: {e}"));
 
     eprintln!(
-        "  bootstrapped {name} golden: {} samples → {golden_path:?}",
+        "  bootstrapped golden: {} samples → {golden_path:?}",
         golden_output.len()
     );
 }
@@ -127,19 +130,30 @@ fn run_bootstrap(name: &str, output_node: &str) {
 /// Run the WDF-vs-golden comparison for a pedal.
 ///
 /// `controls` is a slice of `(name, value)` pairs matching the deck positions.
-/// `gate` optionally asserts hard error bounds `(rms_db, peak_db, thd_db)` —
+/// `gate` optionally asserts hard error bounds `(rms_error_db, peak_db, thd_db,
+/// level_gap_db)` —
 /// thresholds are measured + ~3 dB margin (house style); `None` = report-only.
 fn run_wdf_vs_spice(
     name: &str,
     pro_path: &str,
     controls: &[(&str, f64)],
-    gate: Option<(f64, f64, f64)>,
+    gate: Option<(f64, f64, f64, f64)>,
+) {
+    run_wdf_vs_spice_golden(name, pro_path, controls, "sine_1k.npy", gate);
+}
+
+fn run_wdf_vs_spice_golden(
+    name: &str,
+    pro_path: &str,
+    controls: &[(&str, f64)],
+    golden_file: &str,
+    gate: Option<(f64, f64, f64, f64)>,
 ) {
     // Load .pedal from pro repo (skip if absent)
     let source = skip_if_missing!(load_pro_pedal_sub(pro_path), pro_path);
 
     // Load the ngspice golden
-    let golden_path = golden_dir(name).join("sine_1k.npy");
+    let golden_path = golden_dir(name).join(golden_file);
     if !golden_path.exists() {
         eprintln!(
             "  SKIP {name}_wdf_vs_spice: golden not found at {golden_path:?}; \
@@ -233,7 +247,12 @@ fn run_wdf_vs_spice(
     );
 
     // Hard gate: measured + margin thresholds when provided
-    if let Some((rms_thresh, peak_thresh, thd_thresh)) = gate {
+    if let Some((rms_thresh, peak_thresh, thd_thresh, level_thresh)) = gate {
+        let level_gap = 20.0 * (rms(wdf_trim) / rms(golden_trim)).log10();
+        assert!(
+            level_gap.is_finite() && level_gap.abs() <= level_thresh,
+            "{name} level gap {level_gap:.1} dB exceeds gate ±{level_thresh:.1} dB"
+        );
         assert!(
             result_trim.normalized_rms_error_db <= rms_thresh,
             "{name} normalized RMS error {:.1} dB exceeds gate {:.1} dB",
@@ -305,7 +324,7 @@ fn all_points_booster_wdf_vs_spice() {
         "all_points_booster",
         "pedals/kits/all_points_booster.pedal",
         &[("Volume", 1.0)],
-        Some((1.0, 2.0, f64::INFINITY)),
+        Some((1.0, 2.0, f64::INFINITY, 3.0)),
     );
 }
 
@@ -398,30 +417,137 @@ fn bootstrap_distortion_250_golden() {
     run_bootstrap("distortion_250", "v_out");
 }
 
+#[test]
+fn bootstrap_distortion_250_clip_node_golden() {
+    if !bootstrap_gate() {
+        return;
+    }
+    bootstrap_deck(
+        &spice_path("distortion_250"),
+        "v_clip",
+        &golden_dir("distortion_250").join("sine_1k_clip.npy"),
+    );
+}
+
+#[test]
+fn bootstrap_distortion_250_min_gain_golden() {
+    if !bootstrap_gate() {
+        return;
+    }
+    let deck =
+        std::fs::read_to_string(spice_path("distortion_250")).expect("read Distortion 250 deck");
+    let min_gain = deck.replace("Rgain v_gain 0 1k", "Rgain v_gain 0 1meg");
+    assert_ne!(min_gain, deck, "Gain resistor missing from SPICE deck");
+    let temp = tempfile::tempdir().expect("create temporary deck directory");
+    let variant = temp.path().join("distortion_250_min_gain.spice");
+    std::fs::write(&variant, min_gain).expect("write temporary min-Gain deck");
+    bootstrap_deck(
+        &variant,
+        "v_out",
+        &golden_dir("distortion_250").join("sine_1k_gain_min.npy"),
+    );
+}
+
 /// Deck positions: Gain = 1.0 (host; gain-leg pot at min clamp), Volume = 1.0.
 ///
-/// ALIVE (was dead — fixed 2026-07-15, bead pedalkernel-svbi): the vref bypass
-/// cap C101 (a 4.5 V reference-shunt to GND) was fusing into the op-amp gain
-/// group and forcing the IIR/StateSpace LTI lowering; that lowering observes the
-/// output through the capacitor states while IC1.out is VCVS-driven, so the
-/// extracted transfer collapsed to ~0 and the stage leaked only ~1 mV RMS
-/// (golden 0.225 V; gap −47.5 dB). Fix (`rigid/mod.rs`): reference-shunt caps —
-/// a cap bypassing a bias/vref node to a rail — are excluded from the routing
-/// reactive-count AND from the linear stage's MNA. The stage now propagates:
-/// WDF RMS ≈ 0.405 V (gap ≈ +5.1 dB, WDF hotter; THD err ≈ 30.6 dB).
-///
-/// Residual +5 dB is the SEPARATE StateSpace non-inverting gain-calibration gap
-/// (C3 keeps the group on the LTI path — the RCA's C101-removed flip measured
-/// the same 0.405 V), analogous to the APB gain gap (pedalkernel-2alk); both are
-/// un-ignored with `gate=None` (sanity: not silent). Un-gate once that gain gap
-/// is closed; golden committed.
+/// The bounded behavioral op-amp deck is an engineering reference, not a
+/// characterized LM741 macromodel at 9 V. The series C4/R5 drive, C5 shunt,
+/// diode pair and volume-pot load are solved together in the WDF clip stage.
+/// At full Gain/Volume the settled output is 0.215 V RMS vs 0.184 V in SPICE;
+/// the wider peak gate accounts for shape/phase differences still under study.
 #[test]
 fn distortion_250_wdf_vs_spice() {
     run_wdf_vs_spice(
         "distortion_250",
         "pedals/kits/distortion_250.pedal",
         &[("Gain", 1.0), ("Volume", 1.0)],
-        None,
+        Some((3.0, 9.0, 4.0, 2.5)),
+    );
+}
+
+#[test]
+fn distortion_250_min_gain_wdf_vs_spice() {
+    run_wdf_vs_spice_golden(
+        "distortion_250",
+        "pedals/kits/distortion_250.pedal",
+        &[("Gain", 0.0), ("Volume", 1.0)],
+        "sine_1k_gain_min.npy",
+        Some((3.0, 5.0, 8.0, 2.0)),
+    );
+}
+
+#[test]
+fn distortion_250_clip_node_matches_spice_level() {
+    let source = skip_if_missing!(
+        load_pro_pedal_sub("pedals/kits/distortion_250.pedal"),
+        "pedals/kits/distortion_250.pedal"
+    );
+    let path = golden_dir("distortion_250").join("sine_1k_clip.npy");
+    if !path.exists() {
+        eprintln!("  SKIP clip-node comparison: golden missing at {path:?}");
+        return;
+    }
+    let golden = npy::read_f64(&path).expect("read SPICE clip-node golden");
+    let golden_last_block: Vec<f64> = golden
+        .iter()
+        .copied()
+        .step_by(OVERSAMPLE as usize)
+        .rev()
+        .take(480)
+        .collect();
+    let def = parse_pedal_file(&source).expect("parse Distortion 250");
+    let mut proc = compile_pedal(&def, SR).expect("compile Distortion 250");
+    proc.set_control("Gain", 1.0);
+    proc.set_control("Volume", 1.0);
+    let clip_idx = proc
+        .stages
+        .iter()
+        .position(|stage| {
+            matches!(stage, pedalkernel_rt::processor::Stage::Wdf(w)
+            if w.debug_label.contains("D1") && w.debug_label.contains("R5"))
+        })
+        .expect("coupled clip stage must include D1 and R5");
+    proc.enable_metering(480);
+    for i in 0..(SINE_DURATION * SR) as usize {
+        proc.process(SINE_AMP * (2.0 * PI * TEST_FREQ * i as f64 / SR).sin());
+    }
+    let wdf_clip_rms = proc.read_metrics().stage_levels[clip_idx] as f64 * 0.7;
+    let spice_clip_rms = rms(&golden_last_block);
+    let gap_db = 20.0 * (wdf_clip_rms / spice_clip_rms).log10();
+    assert!(
+        gap_db.is_finite() && gap_db.abs() < 2.5,
+        "clip-node level gap {gap_db:.2} dB: WDF {wdf_clip_rms:.4} V, SPICE {spice_clip_rms:.4} V"
+    );
+}
+
+#[test]
+fn distortion_250_controls_change_output_level() {
+    let source = skip_if_missing!(
+        load_pro_pedal_sub("pedals/kits/distortion_250.pedal"),
+        "pedals/kits/distortion_250.pedal"
+    );
+    let def = parse_pedal_file(&source).expect("parse Distortion 250");
+    let render_rms = |gain: f64, volume: f64| {
+        let mut proc = compile_pedal(&def, SR).expect("compile Distortion 250");
+        proc.set_control("Gain", gain);
+        proc.set_control("Volume", volume);
+        let n = (SINE_DURATION * SR) as usize;
+        let output: Vec<f64> = (0..n)
+            .map(|i| proc.process(SINE_AMP * (2.0 * PI * TEST_FREQ * i as f64 / SR).sin()))
+            .collect();
+        rms(&output[(TRIM_SECONDS * SR) as usize..])
+    };
+    let full = render_rms(1.0, 1.0);
+    let lower_volume = render_rms(1.0, 0.5);
+    let lower_gain = render_rms(0.5, 1.0);
+    assert!(full > 0.1 && full.is_finite(), "full output: {full}");
+    assert!(
+        lower_volume > 0.0 && lower_volume < full * 0.6,
+        "volume control should attenuate: {lower_volume} vs {full}"
+    );
+    assert!(
+        lower_gain > 0.0 && lower_gain < full * 0.9,
+        "gain control should attenuate: {lower_gain} vs {full}"
     );
 }
 

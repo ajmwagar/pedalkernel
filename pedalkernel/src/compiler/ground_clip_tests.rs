@@ -43,6 +43,74 @@ fn measure_peaks(
     (pos_peak, neg_peak)
 }
 
+#[test]
+fn coupled_output_clipper_preserves_series_drive_and_volume_control() {
+    let source = r#"
+        pedal "coupled clip" { supply 9V
+            components {
+                U1: opamp(lm741)
+                Rf: resistor(100k)
+                Rg: resistor(10k)
+                C4: cap(1u)
+                R5: resistor(10k)
+                C5: cap(1n)
+                D1: diode(germanium)
+                D2: diode(germanium)
+                VOLUME: pot(10k, a)
+            }
+            nets {
+                in -> U1.pos
+                U1.neg -> Rf.a, Rg.a
+                Rf.b -> U1.out
+                Rg.b -> gnd
+                U1.out -> C4.a
+                C4.b -> R5.a
+                R5.b -> C5.a, D1.a, D2.b, VOLUME.a
+                C5.b -> gnd
+                D1.b -> gnd
+                D2.a -> gnd
+                VOLUME.w -> out
+                VOLUME.b -> gnd
+            }
+            controls { VOLUME.position -> "Volume" [0.0, 1.0] = 1.0 }
+        }"#;
+    let pedal = crate::dsl::parse_pedal_file(source).expect("parse coupled clipper");
+    let mut full = compile_via_spqr(&pedal, SR).expect("compile coupled clipper");
+    full.set_control("Volume", 1.0);
+    let (full_pos, full_neg) = measure_peaks(&mut full, 0.1, 4000, 1000);
+    assert!(
+        full_pos > 0.05 && full_neg < -0.05,
+        "clipper should pass signal: {full_pos}, {full_neg}"
+    );
+    assert!(
+        full_pos < 0.8 && full_neg > -0.8,
+        "diodes should limit peaks: {full_pos}, {full_neg}"
+    );
+
+    let mut half = compile_via_spqr(&pedal, SR).expect("compile volume variant");
+    half.set_control("Volume", 0.5);
+    let (half_pos, half_neg) = measure_peaks(&mut half, 0.1, 4000, 1000);
+    assert!(
+        half_pos > 0.0 && half_pos < full_pos * 0.6,
+        "volume should attenuate output: {half_pos} vs {full_pos}"
+    );
+    assert!(
+        half_neg < 0.0 && half_neg > full_neg * 0.6,
+        "volume should attenuate both polarities: {half_neg} vs {full_neg}"
+    );
+
+    let high_r_source = source.replace("R5: resistor(10k)", "R5: resistor(100k)");
+    let high_r_pedal =
+        crate::dsl::parse_pedal_file(&high_r_source).expect("parse higher series resistance");
+    let mut high_r = compile_via_spqr(&high_r_pedal, SR).expect("compile higher series resistance");
+    high_r.set_control("Volume", 1.0);
+    let (high_r_pos, _) = measure_peaks(&mut high_r, 0.1, 4000, 1000);
+    assert!(
+        (high_r_pos - full_pos).abs() > full_pos * 0.005,
+        "series resistance must affect the clipped result: {high_r_pos} vs {full_pos}"
+    );
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // 1. Single diode to ground clips one direction
 // ═══════════════════════════════════════════════════════════════════════════

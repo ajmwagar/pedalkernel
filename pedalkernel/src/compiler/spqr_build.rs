@@ -535,6 +535,8 @@ pub fn compile_via_spqr_with_options(
         feedback_groups.iter().enumerate().collect();
     // Track which ground-clip groups were merged into another group's stage
     let mut ground_clip_built: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    let mut coupled_clip_passive_built: std::collections::HashSet<usize> =
+        std::collections::HashSet::new();
     // Track which passive edges were absorbed into a triode-context MNA stage.
     // Their containing groups will be skipped to avoid double-processing.
     let mut triode_absorbed_edges: std::collections::HashSet<usize> =
@@ -546,6 +548,9 @@ pub fn compile_via_spqr_with_options(
     build_order.sort_by_key(|(_, g)| if g.has_feedback() { 1 } else { 0 });
 
     for &(gi, group) in &build_order {
+        if coupled_clip_passive_built.contains(&gi) {
+            continue;
+        }
         if group.all_edges().is_empty() {
             continue;
         }
@@ -1127,6 +1132,33 @@ pub fn compile_via_spqr_with_options(
                     }
                 }
                 ground_clip_built.insert(gi);
+                if let Some((passive_gi, clip_stage, volume_stage, clip_ids, volume_ids)) =
+                    try_build_coupled_ground_clip(
+                        &merged_edges,
+                        signal_node,
+                        &feedback_groups,
+                        &graph,
+                        sample_rate,
+                    )
+                {
+                    coupled_clip_passive_built.insert(passive_gi);
+                    let distance = group_flow_distances[gi].max(group_flow_distances[passive_gi]);
+                    push_stage!(
+                        BuiltStage::Wdf(clip_stage),
+                        distance,
+                        clip_ids.join(","),
+                        is_bypass,
+                        clip_ids
+                    );
+                    push_stage!(
+                        volume_stage,
+                        distance,
+                        volume_ids.join(","),
+                        is_bypass,
+                        volume_ids
+                    );
+                    continue;
+                }
                 // Rebuild label from all merged edges (not just first group)
                 #[cfg(debug_assertions)]
                 let merged_label = {
@@ -5951,6 +5983,168 @@ fn get_ground_clip_signal_node(
         }
     }
     graph.gnd_node // fallback
+}
+
+/// Keep an output shunt clipper's passive drive and diode load in one WDF
+/// solve. This deliberately recognizes only the unambiguous topology
+/// `active.out -- C -- R -- clip`, with a cap and complete three-terminal pot
+/// from `clip` to ground and an antiparallel diode pair at `clip`. The pot's
+/// wiper is the circuit output. Other ground clippers retain the general path.
+/// The clip tree owns the physical load; the following divider stage reads the
+/// resulting clip voltage and applies the wiper position without loading it a
+/// second time.
+fn try_build_coupled_ground_clip(
+    diode_edges: &[usize],
+    clip_node: NodeId,
+    groups: &[super::signal_flow::FlowGroup],
+    graph: &CircuitGraph,
+    sample_rate: f64,
+) -> Option<(usize, WdfStage, BuiltStage, Vec<String>, Vec<String>)> {
+    if diode_edges.len() != 2 {
+        return None;
+    }
+    let d0 = &graph.edges[diode_edges[0]];
+    let d1 = &graph.edges[diode_edges[1]];
+    if d0.node_a != d1.node_b || d0.node_b != d1.node_a {
+        return None;
+    }
+    let diode_type = graph.components[d0.comp_idx].kind.diode_type()?;
+    if graph.components[d1.comp_idx].kind.diode_type()? != diode_type {
+        return None;
+    }
+    let is_ground = |n: NodeId| n == graph.gnd_node || graph.ac_ground_nodes.contains(&n);
+    if !((d0.node_a == clip_node && is_ground(d0.node_b))
+        || (d0.node_b == clip_node && is_ground(d0.node_a)))
+    {
+        return None;
+    }
+
+    let mut match_result = None;
+    for (gi, group) in groups.iter().enumerate() {
+        if group.has_feedback() {
+            continue;
+        }
+        let edges = group.all_edges();
+        if edges.len() != 5 {
+            continue;
+        }
+        let pot_edges: Vec<usize> = edges
+            .iter()
+            .copied()
+            .filter(|&i| graph.components[graph.edges[i].comp_idx].kind.is_pot())
+            .collect();
+        if pot_edges.len() != 2
+            || graph.edges[pot_edges[0]].comp_idx != graph.edges[pot_edges[1]].comp_idx
+        {
+            continue;
+        }
+        let pot = &graph.components[graph.edges[pot_edges[0]].comp_idx];
+        let Some(pot_max_r) = pot.kind.resistance() else {
+            continue;
+        };
+        let pot_max_r = pot_max_r as crate::Wave;
+        let pot_top = pot_edges.iter().any(|&i| {
+            let e = &graph.edges[i];
+            (e.node_a == clip_node && e.node_b == graph.out_node)
+                || (e.node_b == clip_node && e.node_a == graph.out_node)
+        });
+        let pot_bottom = pot_edges.iter().any(|&i| {
+            let e = &graph.edges[i];
+            (e.node_a == graph.out_node && is_ground(e.node_b))
+                || (e.node_b == graph.out_node && is_ground(e.node_a))
+        });
+        if !(pot_top && pot_bottom) {
+            continue;
+        }
+
+        let other: Vec<usize> = edges
+            .iter()
+            .copied()
+            .filter(|i| !pot_edges.contains(i))
+            .collect();
+        let Some(shunt_cap) = other.iter().copied().find(|&i| {
+            let e = &graph.edges[i];
+            graph.components[e.comp_idx].kind.capacitance().is_some()
+                && ((e.node_a == clip_node && is_ground(e.node_b))
+                    || (e.node_b == clip_node && is_ground(e.node_a)))
+        }) else {
+            continue;
+        };
+        let Some(series_r) = other.iter().copied().find(|&i| {
+            let e = &graph.edges[i];
+            graph.components[e.comp_idx].kind.resistance().is_some()
+                && (e.node_a == clip_node || e.node_b == clip_node)
+        }) else {
+            continue;
+        };
+        let r_edge = &graph.edges[series_r];
+        let mid_node = if r_edge.node_a == clip_node {
+            r_edge.node_b
+        } else {
+            r_edge.node_a
+        };
+        let Some(series_cap) = other.iter().copied().find(|&i| {
+            let e = &graph.edges[i];
+            graph.components[e.comp_idx].kind.capacitance().is_some()
+                && (e.node_a == mid_node || e.node_b == mid_node)
+                && graph.output_pin_nodes.contains(&if e.node_a == mid_node {
+                    e.node_b
+                } else {
+                    e.node_a
+                })
+        }) else {
+            continue;
+        };
+        if shunt_cap == series_cap {
+            continue;
+        }
+
+        let make_leaf = |i: usize| {
+            let e = &graph.edges[i];
+            let comp = &graph.components[e.comp_idx];
+            comp.kind.make_leaf(&comp.id, sample_rate * 2.0)
+        };
+        let driving_branch = DynNode::Series(
+            Box::new(DynNode::VoltageSource(0.0, 1.0)),
+            Box::new(DynNode::Series(
+                Box::new(make_leaf(series_cap)?),
+                Box::new(make_leaf(series_r)?),
+            )),
+        );
+        let load_branch = DynNode::Parallel(
+            Box::new(make_leaf(shunt_cap)?),
+            Box::new(DynNode::Resistor(None, pot_max_r)),
+        );
+        let tree = DynNode::Parallel(Box::new(driving_branch), Box::new(load_branch));
+        let model = super::helpers::diode_model(diode_type);
+        let mut clip_stage = WdfStage::new(
+            tree,
+            RootKind::ExplicitDiodePair(crate::elements::ExplicitDiodePairRoot::new(model)),
+            Oversampler::new(OversamplingFactor::X2),
+        );
+        clip_stage.base_diode_model = Some(model);
+
+        let pot_group = super::signal_flow::FlowGroup {
+            active_edges: Vec::new(),
+            feedback_edges: Vec::new(),
+            pendant_edges: pot_edges,
+            ground_shunt_edges: Vec::new(),
+        };
+        let volume_stage = build_pot_divider(&pot_group, graph, sample_rate).ok()?;
+        let mut clip_ids: Vec<String> = [series_cap, series_r, shunt_cap]
+            .into_iter()
+            .chain(diode_edges.iter().copied())
+            .map(|i| graph.components[graph.edges[i].comp_idx].id.clone())
+            .collect();
+        clip_ids.sort();
+        clip_ids.dedup();
+        let volume_ids = vec![pot.id.clone()];
+        if match_result.is_some() {
+            return None;
+        }
+        match_result = Some((gi, clip_stage, volume_stage, clip_ids, volume_ids));
+    }
+    match_result
 }
 
 /// Build a ground-clip WdfStage from merged NL edges (all to GND).
