@@ -509,7 +509,7 @@ mod tests {
     use alloc::string::ToString;
     use alloc::vec;
 
-    use super::{ControlTarget, Stage};
+    use super::{ControlTarget, SmoothedParam, Stage};
     use crate::boundary_math::{MnaNodeId, OnePort, OnePortKind, PortTerminals};
     use crate::dyn_node::DynNode;
     use crate::oversampling::{Oversampler, OversamplingFactor};
@@ -519,6 +519,22 @@ mod tests {
         BlackFeedbackStage, IirData, IirPotBinding, IirStage, RootKind, StateSpaceData,
         StateSpaceStage, WdfBoundaryBinding, WdfBoundaryDirection, WdfStage,
     };
+
+    #[test]
+    fn smoother_reaches_both_control_endpoints() {
+        let mut smoother = SmoothedParam::new(1.0, 0, 48_000.0);
+        for target in [0.0, 1.0] {
+            smoother.set_target(target);
+            for _ in 0..10_000 {
+                if smoother.is_settled() {
+                    break;
+                }
+                smoother.advance();
+            }
+            assert!(smoother.is_settled());
+            assert_eq!(smoother.current, target);
+        }
+    }
 
     #[test]
     fn stage_exposes_declarative_wdf_boundary_bindings() {
@@ -1590,7 +1606,7 @@ impl SmoothedParam {
     pub fn advance(&mut self) -> bool {
         self.current = self.coef * self.current + (1.0 - self.coef) * self.target;
         // Snap to target when asymptotically close (avoids infinite tail).
-        if (self.current - self.target).abs() < 1e-6 {
+        if (self.current - self.target).abs() < 0.0001 {
             self.current = self.target;
         }
         // Always return true — caller checks is_settled() before calling us,
@@ -1603,9 +1619,9 @@ impl SmoothedParam {
         self.target = value;
     }
 
-    /// Check if we're close enough to target to stop smoothing.
+    /// Check whether smoothing has snapped to the target.
     pub fn is_settled(&self) -> bool {
-        (self.current - self.target).abs() < 0.0001
+        self.current == self.target
     }
 
     /// Update smoothing coefficient for new sample rate.
