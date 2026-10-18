@@ -175,6 +175,50 @@ impl Oversampler {
         self.factor.ratio()
     }
 
+    #[inline]
+    fn upsample_subsample(&mut self, input: crate::Wave, index: usize, ratio: usize) -> crate::Wave {
+        let up = if index == 0 { input * ratio as crate::Wave } else { 0.0 };
+        self.upsample_filter.process(up)
+    }
+
+    #[inline]
+    fn downsample_subsample(&mut self, sample: crate::Wave) -> crate::Wave {
+        self.downsample_filter.process(sample)
+    }
+
+    /// Reconstruct one base-rate input sample at the internal rate.
+    ///
+    /// The frame length must equal [`Self::ratio`]. This is also useful when
+    /// an external solver needs the exact stimulus seen by a nonlinear stage.
+    pub fn upsample_frame(&mut self, input: crate::Wave, frame: &mut [crate::Wave]) {
+        let ratio = self.ratio();
+        assert_eq!(frame.len(), ratio, "upsample frame must match oversampling ratio");
+        if ratio == 1 {
+            frame[0] = input;
+            return;
+        }
+        for (i, sample) in frame.iter_mut().enumerate() {
+            *sample = self.upsample_subsample(input, i, ratio);
+        }
+    }
+
+    /// Apply the stage's anti-alias filter and take its decimation phase.
+    ///
+    /// The frame length must equal [`Self::ratio`]. A reference simulator can
+    /// use this to compare its output after the same reconstruction step.
+    pub fn downsample_frame(&mut self, frame: &[crate::Wave]) -> crate::Wave {
+        let ratio = self.ratio();
+        assert_eq!(frame.len(), ratio, "downsample frame must match oversampling ratio");
+        if ratio == 1 {
+            return frame[0];
+        }
+        let mut last = 0.0;
+        for &sample in frame {
+            last = self.downsample_subsample(sample);
+        }
+        last
+    }
+
     /// Process a single input sample through oversampled nonlinear processing.
     ///
     /// The closure `f` is called once per oversampled sample (so 4 times for
@@ -191,20 +235,12 @@ impl Oversampler {
             return f(input);
         }
 
-        // Upsample: insert zeros between samples, then filter.
-        // The gain factor compensates for zero-stuffing energy loss.
-        let gain = ratio as crate::Wave;
-        let mut last_out = 0.0;
-
+        let mut last = 0.0;
         for i in 0..ratio {
-            let up = if i == 0 { input * gain } else { 0.0 };
-            let filtered = self.upsample_filter.process(up);
-            let processed = f(filtered);
-            last_out = self.downsample_filter.process(processed);
+            let filtered = self.upsample_subsample(input, i, ratio);
+            last = self.downsample_subsample(f(filtered));
         }
-
-        // Decimate: take the last filtered sample.
-        last_out
+        last
     }
 
     /// Reset internal filter state.
@@ -232,6 +268,25 @@ mod tests {
                 (output - input).abs() < 1e-10,
                 "X1 should be passthrough: in={input}, out={output}"
             );
+        }
+    }
+
+    #[test]
+    fn exposed_frames_match_realtime_processing() {
+        for factor in [OversamplingFactor::X1, OversamplingFactor::X2, OversamplingFactor::X4] {
+            let mut realtime = Oversampler::new(factor);
+            let mut split = Oversampler::new(factor);
+            let mut frame = [0.0; 4];
+            for i in 0..1024 {
+                let input = ((i as crate::Wave) * 0.137).sin() * 0.7;
+                let expected = realtime.process(input, |x| x * x + 0.1 * x);
+                split.upsample_frame(input, &mut frame[..factor.ratio()]);
+                for sample in &mut frame[..factor.ratio()] {
+                    *sample = *sample * *sample + 0.1 * *sample;
+                }
+                let actual = split.downsample_frame(&frame[..factor.ratio()]);
+                assert!((actual - expected).abs() < 1e-12, "{factor:?} frame {i}");
+            }
         }
     }
 

@@ -53,6 +53,8 @@ pub enum SpiceError {
     IoError(#[from] std::io::Error),
     #[error("Simulation did not converge")]
     ConvergenceFailed,
+    #[error("Invalid SPICE configuration: {0}")]
+    InvalidConfig(String),
 }
 
 /// Configuration for SPICE simulations.
@@ -175,6 +177,12 @@ impl SpiceRunner {
 
         // Parse output and resample
         let raw_output = self.parse_wrdata_output(&output_path)?;
+        let last_time = raw_output.last().map_or(0.0, |(time, _)| *time);
+        if last_time + 5.0 * self.config.timestep() < duration {
+            return Err(SpiceError::ParseError(format!(
+                "ngspice trace ended at {last_time:.6}s before requested {duration:.6}s"
+            )));
+        }
         let resampled = self.resample_and_decimate(&raw_output, duration, sample_time_offset);
 
         Ok(resampled)
@@ -354,7 +362,22 @@ VIN v_in 0 PWL({pwl_data})
                     .map_err(|e| SpiceError::ParseError(format!("Invalid time value: {}", e)))?;
                 let v: f64 = parts[1]
                     .parse()
-                    .map_err(|e| SpiceError::ParseError(format!("Invalid voltage value: {}", e)))?;
+                    .map_err(|e| SpiceError::ParseError(format!(
+                        "Invalid voltage value {:?} at time {}: {}",
+                        parts[1], parts[0], e
+                    )))?;
+                if !t.is_finite() || !v.is_finite() {
+                    return Err(SpiceError::ParseError(format!(
+                        "non-finite ngspice sample at time {t}: {v}"
+                    )));
+                }
+                if let Some(&(previous, _)) = data.last() {
+                    if t < previous {
+                        return Err(SpiceError::ParseError(format!(
+                            "ngspice time moved backward from {previous} to {t}"
+                        )));
+                    }
+                }
                 data.push((t, v));
             }
         }
@@ -463,17 +486,54 @@ VIN v_in 0 PWL({pwl_data})
         settle_s: f64,
     ) -> Result<Vec<f64>, SpiceError> {
         let internal = self.simulate(circuit_path, input_internal, output_node)?;
+        Ok(self.decimate_to_base(self.settled_tail(&internal, settle_s)))
+    }
+
+    /// Compare a circuit model after the same anti-alias output reconstruction
+    /// used by a WDF stage. The input must already be upsampled through that
+    /// stage's input filter; `config.oversample` must equal `factor`.
+    pub fn simulate_settled_window_stage_filtered(
+        &self,
+        circuit_path: impl AsRef<Path>,
+        input_internal: &[f64],
+        output_node: &str,
+        settle_s: f64,
+        factor: pedalkernel_rt::oversampling::OversamplingFactor,
+    ) -> Result<Vec<f64>, SpiceError> {
+        let k = factor.ratio();
+        if self.config.oversample as usize != k {
+            return Err(SpiceError::InvalidConfig(format!(
+                "SPICE oversample {} does not match WDF stage ratio {k}",
+                self.config.oversample
+            )));
+        }
+        let internal = self.simulate(circuit_path, input_internal, output_node)?;
+        let mut filter = pedalkernel_rt::oversampling::Oversampler::new(factor);
+        let mut frame = [0.0; 4];
+        let settle_base = (settle_s * self.config.sample_rate as f64).round() as usize;
+        Ok(internal
+            .chunks_exact(k)
+            .map(|samples| {
+                for (dst, &src) in frame[..k].iter_mut().zip(samples) {
+                    *dst = src as pedalkernel_rt::Wave;
+                }
+                filter.downsample_frame(&frame[..k]) as f64
+            })
+            .skip(settle_base)
+            .collect())
+    }
+
+    fn settled_tail<'a>(&self, internal: &'a [f64], settle_s: f64) -> &'a [f64] {
         let k = self.config.oversample.max(1) as usize;
-        // Floor the settle boundary to a multiple of the oversample factor so the
-        // decimation phase is identical to a base-rate WDF warmup.
+        // Floor the settle boundary to a complete frame so WDF warmup and
+        // SPICE decimation share the same phase.
         let mut settle_internal = (settle_s * self.config.internal_rate()).round() as usize;
         settle_internal -= settle_internal % k;
-        let tail: &[f64] = if settle_internal < internal.len() {
+        if settle_internal < internal.len() {
             &internal[settle_internal..]
         } else {
-            &internal[..]
-        };
-        Ok(self.decimate_to_base(tail))
+            internal
+        }
     }
 }
 
@@ -859,6 +919,19 @@ mod tests {
         assert_eq!(config.sample_rate, 96000);
         assert_eq!(config.oversample, 4);
         assert_eq!(config.internal_rate(), 384000.0);
+    }
+
+    #[test]
+    fn stage_filtered_reference_rejects_rate_mismatch() {
+        let runner = SpiceRunner::new(SpiceConfig { sample_rate: 48_000, oversample: 4 });
+        let result = runner.simulate_settled_window_stage_filtered(
+            "missing.spice",
+            &[],
+            "v_out",
+            0.0,
+            pedalkernel_rt::oversampling::OversamplingFactor::X2,
+        );
+        assert!(matches!(result, Err(SpiceError::InvalidConfig(_))));
     }
 
     #[test]

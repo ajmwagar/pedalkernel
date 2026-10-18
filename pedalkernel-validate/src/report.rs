@@ -915,8 +915,10 @@ pub fn render_ac_accuracy(
         circuit: String,
         #[tabled(rename = "gain@f")]
         gain: String,
-        #[tabled(rename = "shape rms")]
+        #[tabled(rename = "aligned rms")]
         shape_rms: String,
+        #[tabled(rename = "lag")]
+        lag: String,
         #[tabled(rename = "shape spec")]
         shape_spec: String,
         #[tabled(rename = "THD wdf")]
@@ -944,6 +946,7 @@ pub fn render_ac_accuracy(
             circuit: format!("{mark} {}", r.circuit),
             gain: format!("{:+.2}dB", r.gain_db),
             shape_rms: format!("{:.1}dB", r.shape_rms_db),
+            lag: format!("{:+.2}smpl", r.shape_lag_samples),
             shape_spec: format!("{:.1}dB", r.shape_spectral_db),
             thd_wdf: format!("{:.1}", r.thd_wdf_db),
             thd_ng: format!("{:.1}", r.thd_golden_db),
@@ -957,7 +960,7 @@ pub fn render_ac_accuracy(
     out.push_str("\n══════════════════════ AC SIGNAL ACCURACY (WDF vs ngspice golden) ══════════════════════\n");
     let _ = write!(
         out,
-        "  LEVEL = ac_gain@f (scalar offset).  SHAPE = gain-normalized residual (rms time-domain,\n  \
+        "  LEVEL = ac_gain@f (scalar offset).  SHAPE = gain-normalized residual (rms after bounded constant-delay alignment,\n  \
          spec = phase-immune magnitude, in-band).  THD ratio is level-independent.  \n  \
          resp tilt = max−min gain across the sweep (≈0 ⇒ flat scalar; ≫0 ⇒ frequency-shaped).\n  \
          flags: '≈' level-only (shape clean); '!S' shape; '!H' harmonic; '!R' response.  \n  \

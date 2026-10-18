@@ -22,7 +22,9 @@
 //! ngspice-DERIVED, never WDF-bootstrapped. Each sweep frequency gets a settled
 //! measurement-window golden under `golden/ac/<circuit>/f<freq>.npy`, generated
 //! from the PUBLIC `.spice` deck (so goldens exist even when the private BA283
-//! `.pedal` is absent). Regenerate all:
+//! `.pedal` is absent). The si_fb_amp reference receives the same input and
+//! output reconstruction filters as its compiled WDF stage; the nonlinear
+//! circuit response remains ngspice-derived. Regenerate all:
 //!
 //! ```text
 //! PK_AC_BOOTSTRAP=1 cargo test -p pedalkernel-validate --test ac_accuracy \
@@ -48,6 +50,8 @@
 use pedalkernel::compiler::compile_pedal;
 use pedalkernel::dsl::parse_pedal_file;
 use pedalkernel::PedalProcessor;
+use pedalkernel_rt::oversampling::{Oversampler, OversamplingFactor};
+use pedalkernel_rt::processor::Stage;
 use pedalkernel_validate::metrics::ac_accuracy::{self, AcThresholds, FreqPoint};
 use pedalkernel_validate::pro_pedal::load_pro_pedal_sub;
 use pedalkernel_validate::report::{render_ac_accuracy, render_boundary_loads};
@@ -78,6 +82,7 @@ struct Circuit {
     deck: &'static str,
     pedal: Pedal,
     gain: Option<f64>,
+    match_stage_output_filter: bool,
 }
 
 /// BA283 first (its real AC error — the known answer), then the public silicon
@@ -89,12 +94,14 @@ const CIRCUITS: &[Circuit] = &[
         deck: "active/neve1073_ba283",
         pedal: Pedal::Pro("pedals/500/1073/sub/ba283.pedal"),
         gain: Some(0.5),
+        match_stage_output_filter: false,
     },
     Circuit {
         name: "si_fb_amp",
         deck: "active/si_fb_amp",
         pedal: Pedal::Public("circuits/active/si_fb_amp.pedal"),
         gain: None,
+        match_stage_output_filter: true,
     },
 ];
 
@@ -117,51 +124,117 @@ fn golden_path(name: &str, freq: f64) -> PathBuf {
 }
 
 /// The internal-rate stimulus covering `settle + measure` for one frequency.
-fn internal_input(freq: f64) -> (SpiceRunner, Vec<f64>) {
+fn internal_input(freq: f64, stage_filter: Option<OversamplingFactor>) -> (SpiceRunner, Vec<f64>) {
     let config = SpiceConfig {
         sample_rate: SR as u32,
-        oversample: OVERSAMPLE,
+        oversample: stage_filter.map_or(OVERSAMPLE, |factor| factor.ratio() as u32),
     };
     let internal_rate = config.internal_rate();
-    let n = ((SETTLE_S + MEASURE_S) * internal_rate) as usize;
-    let input: Vec<f64> = (0..n)
-        .map(|i| SINE_AMP * (2.0 * PI * freq * i as f64 / internal_rate).sin())
-        .collect();
+    let input: Vec<f64> = if let Some(factor) = stage_filter {
+        let n_base = ((SETTLE_S + MEASURE_S) * SR) as usize;
+        let mut upsampler = Oversampler::new(factor);
+        let mut frame = [0.0; 4];
+        let mut samples = Vec::with_capacity(n_base * factor.ratio());
+        for i in 0..n_base {
+            let sample = SINE_AMP * (2.0 * PI * freq * i as f64 / SR).sin();
+            upsampler.upsample_frame(sample, &mut frame[..factor.ratio()]);
+            samples.extend(frame[..factor.ratio()].iter().map(|&x| x as f64));
+        }
+        samples
+    } else {
+        let n = ((SETTLE_S + MEASURE_S) * internal_rate) as usize;
+        (0..n)
+            .map(|i| SINE_AMP * (2.0 * PI * freq * i as f64 / internal_rate).sin())
+            .collect()
+    };
     (SpiceRunner::new(config), input)
 }
 
 /// Load the ngspice-derived settled-window golden for one frequency, generating
 /// it from the PUBLIC deck if missing (or when `PK_AC_BOOTSTRAP=1`). The golden is
-/// NEVER WDF-bootstrapped — it is derived straight from the `.spice` deck.
-fn ngspice_window(circuit: &Circuit, freq: f64) -> Option<Vec<f64>> {
+/// never WDF-bootstrapped; stage-filtered references still get their circuit
+/// waveform from the `.spice` deck.
+fn validate_golden(golden: &[f64], freq: f64) -> Result<(), String> {
+    let expected = (MEASURE_S * SR) as usize;
+    if golden.len() != expected {
+        return Err(format!("expected {expected} samples, got {}", golden.len()));
+    }
+    if golden.iter().any(|v| !v.is_finite()) {
+        return Err("non-finite sample".to_string());
+    }
+    let tone = metrics::single_bin_amplitude(golden, freq, SR);
+    if tone < 1e-8 {
+        return Err(format!("missing {freq} Hz output tone (amplitude {tone:.3e} V)"));
+    }
+    Ok(())
+}
+
+#[test]
+fn constant_spice_trace_is_not_a_valid_ac_golden() {
+    let constant = vec![-4.7; (MEASURE_S * SR) as usize];
+    assert!(validate_golden(&constant, 50.0).is_err());
+    let sine: Vec<f64> = (0..constant.len())
+        .map(|i| (2.0 * PI * 50.0 * i as f64 / SR).sin())
+        .collect();
+    assert!(validate_golden(&sine, 50.0).is_ok());
+}
+
+fn ngspice_window(
+    circuit: &Circuit,
+    freq: f64,
+    stage_filter: Option<OversamplingFactor>,
+) -> Option<Vec<f64>> {
     let gp = golden_path(circuit.name, freq);
     let force = std::env::var("PK_AC_BOOTSTRAP")
         .map(|v| v == "1" || v == circuit.name)
         .unwrap_or(false);
     if gp.exists() && !force {
-        return npy::read_f64(&gp).ok();
+        match npy::read_f64(&gp) {
+            Ok(golden) => match validate_golden(&golden, freq) {
+                Ok(()) => return Some(golden),
+                Err(reason) => eprintln!("  invalid cached golden {gp:?}: {reason}; regenerating"),
+            },
+            Err(e) => eprintln!("  unreadable golden {gp:?}: {e}; regenerating"),
+        }
     }
     let dp = deck_path(circuit.deck);
     if !dp.exists() {
         eprintln!("  deck missing: {dp:?}");
         return None;
     }
-    let (runner, input) = internal_input(freq);
-    match runner.simulate_settled_window(&dp, &input, "v_out", SETTLE_S) {
-        Ok(golden) => {
-            std::fs::create_dir_all(gp.parent().unwrap()).ok();
-            if let Err(e) = npy::write_f64(&gp, &golden) {
-                eprintln!("  write golden {gp:?}: {e}");
-            } else {
-                eprintln!("  wrote golden {gp:?} ({} samples)", golden.len());
-            }
-            Some(golden)
-        }
-        Err(e) => {
-            eprintln!("  ngspice failed for {} @ {freq} Hz: {e}", circuit.name);
-            None
+    let (runner, input) = internal_input(freq, stage_filter);
+    for attempt in 1..=2 {
+        let simulated = if let Some(factor) = stage_filter {
+            runner.simulate_settled_window_stage_filtered(&dp, &input, "v_out", SETTLE_S, factor)
+        } else {
+            runner.simulate_settled_window(&dp, &input, "v_out", SETTLE_S)
+        };
+        match simulated {
+            Ok(golden) => match validate_golden(&golden, freq) {
+                Ok(()) => {
+                    if let Err(e) = std::fs::create_dir_all(gp.parent().unwrap()) {
+                        eprintln!("  create golden directory {gp:?}: {e}");
+                        return None;
+                    }
+                    if let Err(e) = npy::write_f64(&gp, &golden) {
+                        eprintln!("  write golden {gp:?}: {e}");
+                        return None;
+                    }
+                    eprintln!("  wrote golden {gp:?} ({} samples)", golden.len());
+                    return Some(golden);
+                }
+                Err(reason) => eprintln!(
+                    "  invalid ngspice golden for {} @ {freq} Hz (attempt {attempt}/2): {reason}",
+                    circuit.name
+                ),
+            },
+            Err(e) => eprintln!(
+                "  ngspice failed for {} @ {freq} Hz (attempt {attempt}/2): {e}",
+                circuit.name
+            ),
         }
     }
+    None
 }
 
 /// Load a circuit's `.pedal` source. `None` for an absent Pro pedal (WDF analysis
@@ -211,10 +284,27 @@ fn wdf_window(circuit: &Circuit, source: &str, freq: f64) -> Vec<f64> {
 fn boundary_loads_of(
     circuit: &Circuit,
     source: &str,
-) -> Vec<pedalkernel_rt::processor::BoundaryLoadBinding> {
+) -> (
+    Vec<pedalkernel_rt::processor::BoundaryLoadBinding>,
+    Option<OversamplingFactor>,
+) {
     let def = parse_pedal_file(source).unwrap_or_else(|e| panic!("parse {}: {e}", circuit.name));
     let proc = compile_pedal(&def, SR).unwrap_or_else(|e| panic!("compile {}: {e}", circuit.name));
-    proc.boundary_loads.clone()
+    let stage_filter = if circuit.match_stage_output_filter {
+        let factors: Vec<_> = proc
+            .stages
+            .iter()
+            .filter_map(|stage| match stage {
+                Stage::MultiNl(m) => Some(m.oversampler.factor()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(factors.len(), 1, "{} must have one filtered nonlinear stage", circuit.name);
+        Some(factors[0])
+    } else {
+        None
+    };
+    (proc.boundary_loads.clone(), stage_filter)
 }
 
 /// Evaluate one circuit: returns `None` when its golden or pedal is unavailable.
@@ -226,12 +316,16 @@ fn evaluate_circuit(
     ac_accuracy::AcResult,
     Vec<pedalkernel_rt::processor::BoundaryLoadBinding>,
 )> {
-    // Generate/load ALL sweep goldens first (from the public deck — this succeeds
+    let source = load_source(circuit);
+    let compiled = source.as_deref().map(|src| boundary_loads_of(circuit, src));
+    let stage_filter = compiled.as_ref().and_then(|(_, factor)| *factor);
+
+    // Generate/load ALL sweep goldens (from the public deck — this succeeds
     // even for the Pro BA283 with no `.pedal` present, so the goldens get written
     // and committed regardless).
     let mut goldens: Vec<(f64, Vec<f64>)> = Vec::new();
     for &f in &SWEEP {
-        match ngspice_window(circuit, f) {
+        match ngspice_window(circuit, f, stage_filter) {
             Some(g) => goldens.push((f, g)),
             None => {
                 eprintln!("  {} @ {f} Hz: no golden — cannot grade", circuit.name);
@@ -241,10 +335,8 @@ fn evaluate_circuit(
     }
 
     // WDF side (skipped for an absent Pro pedal).
-    let source = load_source(circuit)?;
-
-    // Compile-time boundary-load decision table (printed with the dashboard).
-    let boundary = boundary_loads_of(circuit, &source);
+    let source = source?;
+    let (boundary, _) = compiled.expect("compiled public pedal");
 
     // Frequency-response sweep: per-frequency WDF-vs-golden AC gain.
     let mut response = Vec::new();
@@ -289,10 +381,10 @@ fn ac_accuracy_dashboard() {
         boundary.push((circuit.name.to_string(), loads));
     }
 
-    if results.is_empty() {
-        eprintln!("  no circuits evaluated (ngspice/pro absent) — skipping");
-        return;
-    }
+    assert!(
+        results.iter().any(|r| r.circuit == "si_fb_amp"),
+        "the public si_fb_amp circuit must be graded; check the ngspice error above"
+    );
 
     let table = render_ac_accuracy(&results, &th);
     println!("{table}");
@@ -306,20 +398,18 @@ fn ac_accuracy_dashboard() {
     // decisive, structurally-complete AC result on every machine.
     if let Some(r) = results.iter().find(|r| r.circuit == "si_fb_amp") {
         assert!(r.gain_db.is_finite(), "si_fb_amp AC gain must be finite");
-        // Emitter-return feedback co-solve and true-source port adaptation
-        // move the 1 kHz level error from -24.61 dB to within 1 dB. Keep a
-        // little margin for numerical variation while the nonlinear-shape
-        // gap remains open.
+        // Source matching and stage-filter-matched ngspice should agree in
+        // level, harmonic shape, and the full sweep.
         assert!(
             r.gain_db.abs() < 2.0,
             "si_fb_amp 1 kHz WDF/SPICE level gap is {:+.2} dB (limit ±2 dB)",
             r.gain_db
         );
         assert_eq!(r.response.len(), SWEEP.len(), "si_fb_amp full sweep");
-        assert_ne!(
+        assert_eq!(
             r.verdict,
-            ac_accuracy::AcVerdict::NoData,
-            "si_fb_amp must reach a decisive AC verdict"
+            ac_accuracy::AcVerdict::Clean,
+            "si_fb_amp must meet the existing AC thresholds"
         );
     }
 
@@ -331,9 +421,9 @@ fn ac_accuracy_dashboard() {
             r.gain_db, r.wdf_amp, r.golden_amp, r.test_freq_hz
         );
         println!(
-            "  SHAPE      : rms {:+.1} dB (gain-normalized, phase-sensitive) | \
+            "  SHAPE      : rms {:+.1} dB (gain-normalized, lag {:+.2} samples) | \
              spectral {:.1} dB (phase-immune)",
-            r.shape_rms_db, r.shape_spectral_db
+            r.shape_rms_db, r.shape_lag_samples, r.shape_spectral_db
         );
         println!(
             "  HARMONICS  : THD wdf {:.1} dB vs ng {:.1} dB (Δ {:.1} dB); max per-harmonic {:.1} dB",
@@ -429,60 +519,11 @@ fn si_fb_amp_source_matched_fidelity_regression() {
     let fifth = result.harmonics.iter().find(|h| h.order == 5).unwrap();
     assert!(result.gain_db.abs() < 1.0, "level: {:+.2} dB", result.gain_db);
     assert!(fifth.scored && fifth.error_db < 1.0, "fifth harmonic: {fifth:?}");
-    // The remaining maximum is the 12 kHz harmonic; track it separately.
+    assert_eq!(result.verdict, ac_accuracy::AcVerdict::Clean);
     assert!(
-        result.shape_spectral_db < 5.0,
+        result.shape_spectral_db < 1.0,
         "broad spectrum regressed: {:.2} dB",
         result.shape_spectral_db
     );
-}
-
-#[test]
-#[ignore = "focused si_fb_amp driven-solve diagnostic"]
-fn si_fb_amp_1khz_shape_probe() {
-    let circuit = CIRCUITS.iter().find(|c| c.name == "si_fb_amp").unwrap();
-    let golden = ngspice_window(circuit, TEST_FREQ).expect("ngspice golden");
-    let source = load_source(circuit).expect("public pedal");
-    let wdf = wdf_window(circuit, &source, TEST_FREQ);
-    let result = ac_accuracy::evaluate(
-        circuit.name, &wdf, &golden, SR, TEST_FREQ,
-        vec![FreqPoint { freq_hz: TEST_FREQ, gain_db: metrics::ac_gain_db(&wdf, &golden, TEST_FREQ, SR) }],
-        &AcThresholds::default(),
-    );
-    eprintln!("1k level={:+.3} dB shape={:.2} dB peak={:.3} V", result.gain_db, result.shape_spectral_db, wdf.iter().fold(0.0f64, |m, v| m.max(v.abs())));
-    for h in &result.harmonics {
-        eprintln!("h{} wdf={:.2} ng={:.2} delta={:.2} dBc", h.order, h.wdf_dbc, h.golden_dbc, h.error_db);
-    }
-
-    if std::env::var_os("PK_AC_NO_CHARGE_ABLATION").is_none() {
-        return;
-    }
-
-    // Isolate the BJT charge-storage terms absent from grouped BjtTwoPort.
-    let deck = std::fs::read_to_string(deck_path(circuit.deck)).expect("read SPICE deck");
-    let mut no_charge_deck = deck;
-    for (original, replacement) in [
-        ("CJE=4.493p", "CJE=0"),
-        ("CJC=3.638p", "CJC=0"),
-        ("TF=301.2p", "TF=0"),
-        ("TR=24n", "TR=0"),
-    ] {
-        assert!(no_charge_deck.contains(original), "missing model term {original}");
-        no_charge_deck = no_charge_deck.replace(original, replacement);
-    }
-    let temp = tempfile::tempdir().expect("temporary SPICE deck");
-    let path = temp.path().join("si_fb_amp_no_charge.spice");
-    std::fs::write(&path, no_charge_deck).expect("write ablation deck");
-    let (runner, input) = internal_input(TEST_FREQ);
-    let no_charge = runner.simulate_settled_window(&path, &input, "v_out", SETTLE_S)
-        .expect("simulate no-charge SPICE deck");
-    let no_charge_result = ac_accuracy::evaluate(
-        circuit.name, &wdf, &no_charge, SR, TEST_FREQ,
-        vec![FreqPoint { freq_hz: TEST_FREQ, gain_db: metrics::ac_gain_db(&wdf, &no_charge, TEST_FREQ, SR) }],
-        &AcThresholds::default(),
-    );
-    eprintln!("no-charge ngspice: level={:+.3} dB shape={:.2} dB", no_charge_result.gain_db, no_charge_result.shape_spectral_db);
-    for h in &no_charge_result.harmonics {
-        eprintln!("no-charge h{} wdf={:.2} ng={:.2} delta={:.2} dBc", h.order, h.wdf_dbc, h.golden_dbc, h.error_db);
-    }
+    assert!(result.shape_rms_db < -25.0, "aligned waveform: {:.2} dB", result.shape_rms_db);
 }

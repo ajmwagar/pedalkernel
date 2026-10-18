@@ -74,6 +74,62 @@ pub fn normalized_rms_error_db(wdf: &[f64], reference: &[f64]) -> f64 {
     20.0 * (err_rms / ref_rms).log10()
 }
 
+/// RMS waveform error after removing only a bounded constant sample delay.
+///
+/// A reconstruction filter can delay every sample without changing circuit
+/// shape. Search integer lags first, then refine around the best lag in 0.05
+/// sample steps. The same lag is applied to the entire waveform; frequency-
+/// dependent phase or harmonic distortion still contributes to the residual.
+pub fn delay_aligned_rms_error_db(
+    candidate: &[f64],
+    reference: &[f64],
+    max_lag_samples: usize,
+) -> (f64, f64) {
+    let n = candidate.len().min(reference.len());
+    let margin = max_lag_samples + 1;
+    if n <= 2 * margin + 1 {
+        return (normalized_rms_error_db(candidate, reference), 0.0);
+    }
+    let score = |lag: f64| {
+        let mut error = 0.0;
+        let mut power = 0.0;
+        for i in margin..n - margin {
+            let position = i as f64 + lag;
+            let lo = position.floor() as usize;
+            let fraction = position - lo as f64;
+            let aligned = candidate[lo] * (1.0 - fraction) + candidate[lo + 1] * fraction;
+            let delta = aligned - reference[i];
+            error += delta * delta;
+            power += reference[i] * reference[i];
+        }
+        if power < 1e-60 {
+            -200.0
+        } else {
+            10.0 * (error / power).log10()
+        }
+    };
+    let mut best = (f64::INFINITY, 0.0);
+    for lag in -(max_lag_samples as isize)..=max_lag_samples as isize {
+        let lag = lag as f64;
+        let db = score(lag);
+        if db < best.0 {
+            best = (db, lag);
+        }
+    }
+    let integer_lag = best.1;
+    for step in -10..=10 {
+        let lag = integer_lag + step as f64 * 0.05;
+        if lag.abs() > max_lag_samples as f64 {
+            continue;
+        }
+        let db = score(lag);
+        if db < best.0 {
+            best = (db, lag);
+        }
+    }
+    best
+}
+
 /// Compute peak absolute error in dB relative to reference peak.
 ///
 /// `error_db = 20 * log10(max|wdf - ref| / max|ref|)`
@@ -890,7 +946,7 @@ pub mod op_point {
 // stays decoupled from `pedalkernel-rt`.
 pub mod ac_accuracy {
     use super::{
-        ac_gain_db, normalized_rms_error_db, single_bin_amplitude, spectral_error_db, thd_db,
+        ac_gain_db, delay_aligned_rms_error_db, single_bin_amplitude, spectral_error_db, thd_db,
     };
     use serde::{Deserialize, Serialize};
 
@@ -936,10 +992,9 @@ pub mod ac_accuracy {
         /// A |gain| above this at the test tone counts as a LEVEL offset. 1 dB.
         pub gain_warn_db: f64,
         /// Gain-normalized RMS shape residual (dB) above which SHAPE is bad. The
-        /// residual is `20·log10(rms(wdf_norm − golden)/rms(golden))`, so −20 dB
-        /// (≈ 10 % shape difference) is the boundary. NOTE: this is phase-
-        /// SENSITIVE — a pure group-delay difference inflates it even when the
-        /// magnitude shape agrees; cross-check with `shape_spectral`.
+        /// residual is `20·log10(rms(wdf_norm − golden)/rms(golden))` after a
+        /// bounded constant-delay alignment, so −20 dB (≈ 10 % waveform
+        /// difference) is the boundary. Harmonic phase differences still count.
         pub shape_rms_fail_db: f64,
         /// Gain-normalized, phase-IMMUNE in-band magnitude shape error (dB) above
         /// which SHAPE is bad. 3 dB.
@@ -1013,6 +1068,9 @@ pub mod ac_accuracy {
         pub golden_amp: f64,
         /// SHAPE (level factored out, phase-sensitive time domain), dB.
         pub shape_rms_db: f64,
+        /// Constant delay removed before scoring `shape_rms_db`, in samples.
+        #[serde(default)]
+        pub shape_lag_samples: f64,
         /// SHAPE (level factored out, phase-immune magnitude), dB.
         pub shape_spectral_db: f64,
         /// THD of the WDF tone, dB.
@@ -1104,7 +1162,8 @@ pub mod ac_accuracy {
             0.0
         };
         let wdf_norm: Vec<f64> = wdf.iter().map(|&x| k * x).collect();
-        let shape_rms_db = normalized_rms_error_db(&wdf_norm, golden);
+        let (shape_rms_db, shape_lag_samples) =
+            delay_aligned_rms_error_db(&wdf_norm, golden, 32);
         let shape_spectral_db = spectral_error_db(&wdf_norm, golden, sample_rate, None);
 
         // HARMONICS: THD ratio (level-independent) + per-harmonic dBc.
@@ -1139,6 +1198,7 @@ pub mod ac_accuracy {
             wdf_amp,
             golden_amp,
             shape_rms_db,
+            shape_lag_samples,
             shape_spectral_db,
             thd_wdf_db,
             thd_golden_db,
@@ -1625,6 +1685,23 @@ mod tests {
             assert!(r.max_harmonic_error_db() < 1.0, "harmonics match, got {:.2}", r.max_harmonic_error_db());
             assert!(r.response_tilt_db < 0.5, "response flat, got {:.2}", r.response_tilt_db);
             assert_eq!(r.verdict, AcVerdict::LevelOnly);
+        }
+
+        #[test]
+        fn transport_delay_does_not_masquerade_as_waveform_shape_error() {
+            let golden = tone(0.1, 0.15, 0.07);
+            let delayed: Vec<f64> = (0..48_000)
+                .map(|i| {
+                    let t = (i as f64 - 3.25) / SR;
+                    0.1 * ((2.0 * std::f64::consts::PI * F * t).sin()
+                        + 0.15 * (2.0 * std::f64::consts::PI * 2.0 * F * t).sin()
+                        + 0.07 * (2.0 * std::f64::consts::PI * 3.0 * F * t).sin())
+                })
+                .collect();
+            let r = evaluate("delayed", &delayed, &golden, SR, F, vec![], &AcThresholds::default());
+            assert_eq!(r.verdict, AcVerdict::Clean);
+            assert!(r.shape_rms_db < -25.0, "aligned RMS {:.2} dB", r.shape_rms_db);
+            assert!((r.shape_lag_samples - 3.25).abs() <= 0.1, "lag {}", r.shape_lag_samples);
         }
 
         /// A genuine shape difference (extra 2nd harmonic in the WDF) must NOT be

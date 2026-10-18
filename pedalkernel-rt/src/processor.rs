@@ -4799,9 +4799,11 @@ impl PedalProcessor for CompiledPedal {
             }
             signal = 0.0;
         }
-        signal = self
-            .rail_sat_oversampler
-            .process(signal, |s| self.rail_saturation.process(s, headroom));
+        if !matches!(self.rail_saturation, RailSaturation::None) {
+            signal = self
+                .rail_sat_oversampler
+                .process(signal, |s| self.rail_saturation.process(s, headroom));
+        }
 
         // Process through BBD delay lines (wet signal mixed with dry).
         for bbd in &mut self.bbds {
