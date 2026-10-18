@@ -1361,9 +1361,11 @@ fn pot_edge_is_wb_half(graph: &CircuitGraph, comp_id: &str, a: NodeId, b: NodeId
 ///
 /// Passive-only reachability (never crossing an active device itself, matching
 /// `boundary_supersedes_amp_pin`) is what separates the two: sunflower's `in`
-/// reaches `Q1.base` through CLEAN→C1 (both passive); the op-amp summing node
-/// has NO passive path to any base/grid (there are none), so the predicate is
-/// false.
+/// reaches `Q1.base` through the CLEAN pot and C1. A source connected to a
+/// base through only a coupling cap already has a known source impedance and
+/// must not be re-adapted to the impedance of the whole driven network. The
+/// op-amp summing node has no passive path to any base/grid, so the predicate
+/// is false there too.
 ///
 /// Scoped to base/grid because those are the ports the compiler records with a
 /// node (`BjtNpn/BjtPnp.base_node`, `Triode/Pentode.grid_node`); JFET/MOSFET
@@ -1408,16 +1410,18 @@ fn injection_feeds_coupled_high_z_active_input(
     if control_mnas.contains(&inj) {
         return true;
     }
-    // Passive-only BFS from the injection node: does it reach ANY control pin
-    // through in-group Passive edges (coupling cap / input trim pot / grid
-    // stopper)? Never crosses an active device (so we can't trivially reach a
-    // base through the transistor itself).
+    // Passive-only BFS from the injection node. Adapt only when the path to a
+    // control pin contains an input resistor or pot: that is an in-group
+    // divider boundary whose driving-point impedance must be derived. A
+    // coupling cap alone leaves the adapted port on the actual source node;
+    // adapting it again silently changes a known 50 Ω source into the input
+    // network's Thevenin impedance (69.4 Ω in si_fb_amp).
     let edge_set: HashSet<usize> = edge_indices.iter().copied().collect();
-    let mut visited: HashSet<usize> = HashSet::new();
-    visited.insert(inj);
-    let mut queue: VecDeque<usize> = VecDeque::new();
-    queue.push_back(inj);
-    while let Some(m) = queue.pop_front() {
+    let mut visited: HashSet<(usize, bool)> = HashSet::new();
+    visited.insert((inj, false));
+    let mut queue: VecDeque<(usize, bool)> = VecDeque::new();
+    queue.push_back((inj, false));
+    while let Some((m, through_resistance)) = queue.pop_front() {
         for &eidx in &edge_set {
             let e = &graph.edges[eidx];
             let comp = &graph.components[e.comp_idx];
@@ -1436,11 +1440,19 @@ fn injection_feeds_coupled_high_z_active_input(
                 None
             };
             if let Some(n) = next {
+                let resistive = through_resistance
+                    || matches!(comp.kind.type_tag(), "resistor" | "pot");
                 if control_mnas.contains(&n) {
-                    return true;
+                    if resistive {
+                        return true;
+                    }
+                    // A control pin ends the input path. Walking through it
+                    // and back over feedback resistors would falsely classify
+                    // a cap-only source path as a resistive input divider.
+                    continue;
                 }
-                if visited.insert(n) {
-                    queue.push_back(n);
+                if visited.insert((n, resistive)) {
+                    queue.push_back((n, resistive));
                 }
             }
         }

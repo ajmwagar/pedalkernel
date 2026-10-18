@@ -159,6 +159,27 @@ fn si_fb_amp_co_solves_both_bjts() {
 }
 
 #[test]
+fn si_fb_amp_cap_only_input_keeps_source_resistance() {
+    let src = std::fs::read_to_string(pedal_path()).expect("read si_fb_amp.pedal");
+    let def = parse_pedal_file(&src).expect("parse si_fb_amp.pedal");
+    let compiled = pedalkernel::compiler::compile_pedal(&def, 48_000.0).expect("compile");
+    let source_ports: Vec<_> = compiled
+        .stages
+        .iter()
+        .filter_map(|stage| match stage {
+            Stage::MultiNl(m) if m.n_nl == 4 => Some(m.adaptor.port_resistance),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(source_ports.len(), 1, "one coupled 2-BJT stage");
+    assert!(
+        (source_ports[0] - 50.0).abs() < 1e-6,
+        "cap-only input must retain its known 50 Ω source port, got {} Ω",
+        source_ports[0]
+    );
+}
+
+#[test]
 fn si_fb_amp_driven_output_stays_within_rail_after_settling() {
     let src = std::fs::read_to_string(pedal_path()).expect("read si_fb_amp.pedal");
     let def = parse_pedal_file(&src).expect("parse si_fb_amp.pedal");

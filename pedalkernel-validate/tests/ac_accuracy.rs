@@ -28,6 +28,8 @@
 //! PK_AC_BOOTSTRAP=1 cargo test -p pedalkernel-validate --test ac_accuracy \
 //!   ac_accuracy_dashboard -- --nocapture
 //! ```
+//! To refresh one circuit without rerunning every SPICE deck, set
+//! `PK_AC_BOOTSTRAP=<circuit-name>` (for example `si_fb_amp`).
 //!
 //! # How to add a circuit
 //!
@@ -134,7 +136,7 @@ fn internal_input(freq: f64) -> (SpiceRunner, Vec<f64>) {
 fn ngspice_window(circuit: &Circuit, freq: f64) -> Option<Vec<f64>> {
     let gp = golden_path(circuit.name, freq);
     let force = std::env::var("PK_AC_BOOTSTRAP")
-        .map(|v| v == "1")
+        .map(|v| v == "1" || v == circuit.name)
         .unwrap_or(false);
     if gp.exists() && !force {
         return npy::read_f64(&gp).ok();
@@ -403,6 +405,36 @@ fn ac_accuracy_dashboard() {
     } else {
         eprintln!("  (BA283 pro pedal absent — decomposition printed only for public circuits)");
     }
+}
+
+#[test]
+fn si_fb_amp_source_matched_fidelity_regression() {
+    let circuit = CIRCUITS.iter().find(|c| c.name == "si_fb_amp").unwrap();
+    let golden = npy::read_f64(&golden_path(circuit.name, TEST_FREQ))
+        .expect("source-matched 1 kHz SPICE golden");
+    let source = load_source(circuit).expect("public si_fb_amp pedal");
+    let wdf = wdf_window(circuit, &source, TEST_FREQ);
+    let result = ac_accuracy::evaluate(
+        circuit.name,
+        &wdf,
+        &golden,
+        SR,
+        TEST_FREQ,
+        vec![FreqPoint {
+            freq_hz: TEST_FREQ,
+            gain_db: metrics::ac_gain_db(&wdf, &golden, TEST_FREQ, SR),
+        }],
+        &AcThresholds::default(),
+    );
+    let fifth = result.harmonics.iter().find(|h| h.order == 5).unwrap();
+    assert!(result.gain_db.abs() < 1.0, "level: {:+.2} dB", result.gain_db);
+    assert!(fifth.scored && fifth.error_db < 1.0, "fifth harmonic: {fifth:?}");
+    // The remaining maximum is the 12 kHz harmonic; track it separately.
+    assert!(
+        result.shape_spectral_db < 5.0,
+        "broad spectrum regressed: {:.2} dB",
+        result.shape_spectral_db
+    );
 }
 
 #[test]

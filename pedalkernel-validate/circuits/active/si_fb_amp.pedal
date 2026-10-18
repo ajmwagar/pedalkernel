@@ -3,8 +3,10 @@
 #
 # A CLEAN, STABLE 2-transistor silicon gain block built FAITHFULLY in BOTH this
 # WDF `.pedal` and the matching spice-circuits/active/si_fb_amp.spice (identical
-# nodes / values / 2N3904 model). Two DC-coupled NPN common-emitter stages with
-# GLOBAL DEGENERATIVE feedback: Q2's EMITTER -> Rf -> Q1's base. Because the
+# amplifier nodes / values / 2N3904 model). The WDF input port has a 50-ohm
+# source reference; SPICE represents it with Rsrc ahead of Cin. Two DC-coupled
+# NPN common-emitter stages use GLOBAL DEGENERATIVE feedback:
+# Q2's EMITTER -> Rf -> Q1's base. Because the
 # feedback is taken from Q2's emitter (in phase with Q1's base) the loop is
 # NEGATIVE — one robust stable mid-rail operating point (nout ~4.35 V), both BJTs
 # active, no bistability. This REPLACES the degenerate xref_feedback_amp (which is

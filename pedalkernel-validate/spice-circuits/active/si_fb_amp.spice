@@ -4,7 +4,9 @@
 * ============================================================================
 * A CLEAN, STABLE 2-transistor silicon gain block, faithful in BOTH this SPICE
 * deck and the matching circuits/active/si_fb_amp.pedal (identical nodes /
-* values / 2N3904 model). Two DC-coupled NPN common-emitter stages with GLOBAL
+* values / 2N3904 model). The 50-ohm source below matches the WDF adapted
+* input port; the golden harness drives v_in with an ideal voltage source.
+* Two DC-coupled NPN common-emitter stages with GLOBAL
 * DEGENERATIVE feedback: Q2's EMITTER -> Rf -> Q1's base.
 *
 * Because the feedback is taken from Q2's emitter (in phase with Q1's base), the
@@ -18,8 +20,9 @@
 Vcc  vcc  0    DC 9
 
 * -- input coupling -> Q1 base summing node (nb1) ----------------------------
-Cin  v_in nb1  10u
-Rpd  v_in 0    1Meg            ; input pulldown / DC reference
+Rsrc v_in v_drive 50           ; match the WDF source-port reference resistance
+Cin  v_drive nb1  10u
+Rpd  v_drive 0    1Meg         ; input pulldown / DC reference
 
 * -- Q1 common-emitter input stage (emitter grounded) ------------------------
 Rc1  vcc  nc1  33k
