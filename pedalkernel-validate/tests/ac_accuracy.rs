@@ -421,4 +421,36 @@ fn si_fb_amp_1khz_shape_probe() {
     for h in &result.harmonics {
         eprintln!("h{} wdf={:.2} ng={:.2} delta={:.2} dBc", h.order, h.wdf_dbc, h.golden_dbc, h.error_db);
     }
+
+    if std::env::var_os("PK_AC_NO_CHARGE_ABLATION").is_none() {
+        return;
+    }
+
+    // Isolate the BJT charge-storage terms absent from grouped BjtTwoPort.
+    let deck = std::fs::read_to_string(deck_path(circuit.deck)).expect("read SPICE deck");
+    let mut no_charge_deck = deck;
+    for (original, replacement) in [
+        ("CJE=4.493p", "CJE=0"),
+        ("CJC=3.638p", "CJC=0"),
+        ("TF=301.2p", "TF=0"),
+        ("TR=24n", "TR=0"),
+    ] {
+        assert!(no_charge_deck.contains(original), "missing model term {original}");
+        no_charge_deck = no_charge_deck.replace(original, replacement);
+    }
+    let temp = tempfile::tempdir().expect("temporary SPICE deck");
+    let path = temp.path().join("si_fb_amp_no_charge.spice");
+    std::fs::write(&path, no_charge_deck).expect("write ablation deck");
+    let (runner, input) = internal_input(TEST_FREQ);
+    let no_charge = runner.simulate_settled_window(&path, &input, "v_out", SETTLE_S)
+        .expect("simulate no-charge SPICE deck");
+    let no_charge_result = ac_accuracy::evaluate(
+        circuit.name, &wdf, &no_charge, SR, TEST_FREQ,
+        vec![FreqPoint { freq_hz: TEST_FREQ, gain_db: metrics::ac_gain_db(&wdf, &no_charge, TEST_FREQ, SR) }],
+        &AcThresholds::default(),
+    );
+    eprintln!("no-charge ngspice: level={:+.3} dB shape={:.2} dB", no_charge_result.gain_db, no_charge_result.shape_spectral_db);
+    for h in &no_charge_result.harmonics {
+        eprintln!("no-charge h{} wdf={:.2} ng={:.2} delta={:.2} dBc", h.order, h.wdf_dbc, h.golden_dbc, h.error_db);
+    }
 }

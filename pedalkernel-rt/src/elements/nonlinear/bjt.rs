@@ -764,6 +764,77 @@ pub struct BjtTwoPort {
 }
 
 impl BjtTwoPort {
+    /// Resolve terminal ohmic drops before evaluating the intrinsic junctions.
+    /// Picard is cheap near the active operating point; deep saturation can
+    /// make it oscillate, so finish with a damped 2×2 Newton solve when needed.
+    fn solve_parasitic_internal(
+        &self,
+        vbe_ext: crate::Wave,
+        vce_ext: crate::Wave,
+    ) -> (crate::Wave, crate::Wave) {
+        let (rb, re, rc) = (self.model.rb, self.model.re, self.model.rc);
+        let mut vbe = vbe_ext;
+        let mut vce = vce_ext;
+        for _ in 0..PARASITIC_MAX_ITER {
+            let (ic, ib) = self.model.currents(vbe, vbe - vce);
+            let ie = ic + ib;
+            let dvbe = PARASITIC_DAMP * (vbe_ext - ib * rb - ie * re - vbe);
+            let dvce = PARASITIC_DAMP * (vce_ext - ic * rc - ie * re - vce);
+            vbe += dvbe;
+            vce += dvce;
+            if dvbe.abs() + dvce.abs() < PARASITIC_TOL {
+                return (vbe, vce);
+            }
+        }
+
+        for _ in 0..PARASITIC_MAX_ITER {
+            let (ic, ib, j) = self.model.currents_and_jacobian(vbe, vbe - vce);
+            let ie = ic + ib;
+            let fbe = vbe + ib * rb + ie * re - vbe_ext;
+            let fce = vce + ic * rc + ie * re - vce_ext;
+            let residual = fbe.abs().max(fce.abs());
+            if residual < PARASITIC_TOL {
+                break;
+            }
+            let (dib_be, dib_ce) = (j[0] + j[1], -j[1]);
+            let (dic_be, dic_ce) = (j[2] + j[3], -j[3]);
+            let (die_be, die_ce) = (dib_be + dic_be, dib_ce + dic_ce);
+            let a11 = 1.0 + dib_be * rb + die_be * re;
+            let a12 = dib_ce * rb + die_ce * re;
+            let a21 = dic_be * rc + die_be * re;
+            let a22 = 1.0 + dic_ce * rc + die_ce * re;
+            let det = a11 * a22 - a12 * a21;
+            if !det.is_finite() || det.abs() < 1e-30 {
+                break;
+            }
+            let dbe = (a22 * fbe - a12 * fce) / det;
+            let dce = (-a21 * fbe + a11 * fce) / det;
+            let mut lambda = 1.0;
+            let mut accepted = false;
+            for _ in 0..12 {
+                let next_be = vbe - lambda * dbe;
+                let next_ce = vce - lambda * dce;
+                if next_be.is_finite() && next_ce.is_finite() {
+                    let (next_ic, next_ib) = self.model.currents(next_be, next_be - next_ce);
+                    let next_ie = next_ic + next_ib;
+                    let next_fbe = next_be + next_ib * rb + next_ie * re - vbe_ext;
+                    let next_fce = next_ce + next_ic * rc + next_ie * re - vce_ext;
+                    if next_fbe.abs().max(next_fce.abs()) < residual {
+                        vbe = next_be;
+                        vce = next_ce;
+                        accepted = true;
+                        break;
+                    }
+                }
+                lambda *= 0.5;
+            }
+            if !accepted {
+                break;
+            }
+        }
+        (vbe, vce)
+    }
+
     /// Compute IS-dependent Vbe clamp for max 100mA collector current.
     fn compute_vbe_max(model: &GummelPoonModel) -> crate::Wave {
         let i_max = 0.1; // 100mA — generous bound for small-signal BJTs
@@ -886,28 +957,7 @@ impl NlDeviceGroupIv for BjtTwoPort {
                         let vbc = clamp_vbc(vbe_ext, vce_ext);
                         return self.model.currents(vbe_ext, vbc);
                     }
-                    let mut vbe_int = vbe_ext;
-                    let mut vce_int = vce_ext;
-                    // Damped fixed-point on the internal junction voltages. The
-                    // undamped map `v_int = v_ext - i(v_int)·R` has loop gain > 1
-                    // for large RB (e.g. BC184C RB=500Ω) and oscillates, so a fixed
-                    // 4-step Picard returned a wrong internal Vbe (→ ~2× the device
-                    // current at the BA283 input transistor). Damp + iterate to
-                    // convergence; early-exit keeps small-RB devices at a few iters.
-                    for _ in 0..PARASITIC_MAX_ITER {
-                        let vbc_int = clamp_vbc(vbe_int, vce_int);
-                        let (ic, ib) = self.model.currents(vbe_int, vbc_int);
-                        let ie_out = ic + ib;
-                        let vbe_t = vbe_ext - ib * rb - ie_out * re;
-                        let vce_t = vce_ext - ic * rc - ie_out * re;
-                        let dvbe = PARASITIC_DAMP * (vbe_t - vbe_int);
-                        let dvce = PARASITIC_DAMP * (vce_t - vce_int);
-                        vbe_int += dvbe;
-                        vce_int += dvce;
-                        if dvbe.abs() + dvce.abs() < PARASITIC_TOL {
-                            break;
-                        }
-                    }
+                    let (vbe_int, vce_int) = self.solve_parasitic_internal(vbe_ext, vce_ext);
                     let vbc_int = clamp_vbc(vbe_int, vce_int);
                     self.model.currents(vbe_int, vbc_int)
                 };
@@ -951,27 +1001,10 @@ impl NlDeviceGroupIv for BjtTwoPort {
             jacobian[2] = jac_be_bc[2] + jac_be_bc[3] * dvbc_dvbe; // ∂Ic/∂Vbe
             jacobian[3] = jac_be_bc[3] * dvbc_dvce; // ∂Ic/∂Vce
         } else {
-            // Parasitic path: fixed-point iteration for currents, then analytical
+            // Parasitic path: solve internal junction voltages, then analytical
             // Jacobian at converged internal voltages with implicit differentiation
             // through the parasitic voltage drops.
-            let mut vbe_int = vbe_ext;
-            let mut vce_int = vce_ext;
-            // See note in the numerical-Jacobian path: damped + converged
-            // fixed-point (the old fixed 4-step Picard diverges for large RB).
-            for _ in 0..PARASITIC_MAX_ITER {
-                let vbc_int = clamp_vbc(vbe_int, vce_int);
-                let (ic, ib) = self.model.currents(vbe_int, vbc_int);
-                let ie_out = ic + ib;
-                let vbe_t = vbe_ext - ib * rb - ie_out * re;
-                let vce_t = vce_ext - ic * rc - ie_out * re;
-                let dvbe = PARASITIC_DAMP * (vbe_t - vbe_int);
-                let dvce = PARASITIC_DAMP * (vce_t - vce_int);
-                vbe_int += dvbe;
-                vce_int += dvce;
-                if dvbe.abs() + dvce.abs() < PARASITIC_TOL {
-                    break;
-                }
-            }
+            let (vbe_int, vce_int) = self.solve_parasitic_internal(vbe_ext, vce_ext);
             let vbc_int = clamp_vbc(vbe_int, vce_int);
             let vbc_was_clamped = false;
 
@@ -2193,6 +2226,19 @@ mod gummel_poon_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn bjt_two_port_reverse_saturation_solves_terminal_resistances() {
+        let model = GummelPoonModel::by_name("2N3904");
+        let bjt = BjtTwoPort::new(model);
+        let (vbe_int, vce_int) = bjt.solve_parasitic_internal(0.78, -0.05);
+        let (ic, ib) = model.currents(vbe_int, vbe_int - vce_int);
+        let ie = ic + ib;
+        let residual_be = vbe_int + ib * model.rb + ie * model.re - 0.78;
+        let residual_ce = vce_int + ic * model.rc + ie * model.re + 0.05;
+        assert!(residual_be.abs().max(residual_ce.abs()) < 1e-8,
+            "terminal-ohmic residuals: {residual_be}, {residual_ce}");
     }
 
     /// Frozen Newton optimization: verify solver stats show reduced iterations.

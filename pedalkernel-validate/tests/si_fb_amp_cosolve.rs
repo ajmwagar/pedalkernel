@@ -158,6 +158,24 @@ fn si_fb_amp_co_solves_both_bjts() {
     }
 }
 
+#[test]
+fn si_fb_amp_driven_output_stays_within_rail_after_settling() {
+    let src = std::fs::read_to_string(pedal_path()).expect("read si_fb_amp.pedal");
+    let def = parse_pedal_file(&src).expect("parse si_fb_amp.pedal");
+    let sr = 48_000.0;
+    let amp = 0.01;
+    let mut proc = compile_pedal_with_options(&def, sr, runner_opts()).expect("compile");
+    let mut peak = 0.0f64;
+    for i in 0..(1.2 * sr) as usize {
+        let x = amp * (2.0 * PI * 1_000.0 * i as f64 / sr).sin();
+        let output = proc.process(x);
+        if i >= sr as usize {
+            peak = peak.max(output.abs());
+        }
+    }
+    assert!(peak < 9.0, "settled 10mV output exceeded 9V rail: {peak:.3}V");
+}
+
 /// Manual diagnostic: capture the first driven, non-converged grouped solve and
 /// replay its *frozen* equations. This separates a Newton-path failure from a
 /// bad passive/source state feeding an otherwise solvable nonlinear network.
@@ -166,7 +184,8 @@ fn si_fb_amp_co_solves_both_bjts() {
 #[ignore = "driven-solve investigation; inspect printed replay and continuation results"]
 fn si_fb_amp_replay_first_driven_failure() {
     use pedalkernel_rt::elements::nonlinear::solver::{
-        arm_grouped_failure_capture, multi_port_nr_solve_grouped_into,
+        arm_grouped_failure_capture, enable_grouped_residual_log,
+        disable_grouped_residual_log, multi_port_nr_solve_grouped_into,
         take_grouped_failure_capture, NlDeviceGroupIv, NrWorkspace,
     };
 
@@ -207,6 +226,18 @@ fn si_fb_amp_replay_first_driven_failure() {
     assert_eq!(dg.offsets, capture.group_offsets);
     let max_group_ports = groups.iter().map(|g| g.n_ports()).max().unwrap();
 
+    let mut actual_currents = vec![0.0; capture.n_ports];
+    for (g, device) in groups.iter().enumerate() {
+        let offset = capture.group_offsets[g];
+        let np = device.n_ports();
+        let mut jac = vec![0.0; np * np];
+        device.eval(&capture.initial_voltages[offset..offset + np],
+            &mut actual_currents[offset..offset + np], &mut jac);
+    }
+    eprintln!("  cache current drift at initial v={:?}", actual_currents.iter()
+        .zip(&capture.workspace_before.cached_currents)
+        .map(|(actual, cached)| actual - cached).collect::<Vec<_>>());
+
     let solve = |seed: &[f64], cached: bool, limit: usize| {
         let mut v = seed.to_vec();
         let mut ws = if cached {
@@ -232,16 +263,20 @@ fn si_fb_amp_replay_first_driven_failure() {
         (v, ws, residual)
     };
 
+    enable_grouped_residual_log(32);
     let (replayed_v, replayed_ws, replayed_residual) =
         solve(&capture.initial_voltages, true, capture.iteration_limit);
+    eprintln!("  cached residual path={:?}", disable_grouped_residual_log());
     eprintln!("  exact replay: residual={replayed_residual:.6} v={replayed_v:?}");
     assert!(replayed_v.iter().zip(&capture.final_voltages)
         .all(|(a, b)| (a - b).abs() < 1e-9), "frozen solve must replay exactly");
     assert!(replayed_ws.b_nl.iter().zip(&capture.final_reflected)
         .all(|(a, b)| (a - b).abs() < 1e-8), "reflected waves must replay exactly");
 
+    enable_grouped_residual_log(32);
     let (fresh_v, fresh_ws, fresh_residual) =
         solve(&capture.initial_voltages, false, capture.iteration_limit);
+    eprintln!("  fresh residual path={:?}", disable_grouped_residual_log());
     eprintln!("  same seed, fresh Jacobian: residual={fresh_residual:.6} iter={} v={fresh_v:?}", fresh_ws.iters_used);
     assert!(fresh_residual < capture.final_residual * 0.01,
         "fresh solve should separate the cached path from the circuit root");
@@ -254,4 +289,64 @@ fn si_fb_amp_replay_first_driven_failure() {
             eprintln!("  {name} / {limit}: residual={residual:.6} iter={} v={v:?}", ws.iters_used);
         }
     }
+}
+
+/// Compare the grouped transistor's static terminal I-V curve directly with
+/// ngspice at active, saturated, and reverse-biased points. This isolates
+/// device equations from the WDF network, capacitor states, and oversampler.
+#[test]
+#[ignore = "ngspice device-equation diagnostic"]
+fn si_fb_amp_bjt_static_iv_probe() {
+    use pedalkernel_rt::elements::nonlinear::{solver::NlDeviceGroupIv, BjtTwoPort};
+    use pedalkernel_validate::spice::{SpiceConfig, SpiceRunner};
+
+    let deck = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("spice-circuits/active/si_fb_amp.spice"),
+    ).expect("read reference deck");
+    let model = deck.lines().skip_while(|line| !line.starts_with(".MODEL 2N3904"))
+        .take_while(|line| line.starts_with(".MODEL") || line.starts_with('+'))
+        .collect::<Vec<_>>().join("\n");
+    assert!(model.ends_with(')'), "complete 2N3904 model");
+    let bjt = BjtTwoPort::new(pedalkernel::model_lookup::bjt_model_by_name("2N3904"));
+    let runner = SpiceRunner::new(SpiceConfig::default());
+    let temp = tempfile::tempdir().expect("temporary deck");
+    for (vbe, vce) in [(0.62, 2.0), (0.68, 0.15), (0.70, 0.05), (0.78, -0.05)] {
+        let path = temp.path().join("bjt_iv.spice");
+        std::fs::write(&path, format!(
+            "* fixed-terminal 2N3904 I-V\nVb base 0 DC {vbe}\nVc collector 0 DC {vce}\nQ1 collector base 0 2N3904\n{model}\n.end\n"
+        )).expect("write deck");
+        let op = runner.operating_point(&path).expect("ngspice operating point");
+        let q = op.devices.iter().find(|d| d.device == "Q1").expect("Q1 op");
+        let mut currents = [0.0; 2];
+        let mut jac = [0.0; 4];
+        bjt.eval(&[vbe, vce], &mut currents, &mut jac);
+        eprintln!("Vbe={vbe:.3} Vce={vce:.3} Ic WDF={:.8e} ng={:.8e} Ib WDF={:.8e} ng={:.8e}",
+            currents[1], q.ic, currents[0], q.ib);
+        for (name, actual, reference) in [("Ic", currents[1], q.ic), ("Ib", currents[0], q.ib)] {
+            let relative = (actual - reference).abs() / reference.abs().max(1e-12);
+            assert!(relative < 1e-3,
+                "{name} mismatch at Vbe={vbe:.3} Vce={vce:.3}: {relative:.3e}");
+        }
+    }
+
+    let mut no_r = pedalkernel::model_lookup::bjt_model_by_name("2N3904");
+    no_r.rb = 0.0;
+    no_r.re = 0.0;
+    no_r.rc = 0.0;
+    let no_r_bjt = BjtTwoPort::new(no_r);
+    let no_r_model = model.replace("RB=10 RE=0.1 RC=1", "RB=0 RE=0 RC=0");
+    assert_ne!(no_r_model, model, "remove only terminal resistances");
+    let path = temp.path().join("bjt_iv_no_r.spice");
+    std::fs::write(&path, format!(
+        "* zero-parasitic 2N3904 I-V\nVb base 0 DC 0.78\nVc collector 0 DC -0.05\nQ1 collector base 0 2N3904\n{no_r_model}\n.end\n"
+    )).expect("write no-R deck");
+    let op = runner.operating_point(&path).expect("ngspice no-R op");
+    let q = op.devices.iter().find(|d| d.device == "Q1").expect("Q1 op");
+    let mut currents = [0.0; 2];
+    no_r_bjt.eval(&[0.78, -0.05], &mut currents, &mut [0.0; 4]);
+    eprintln!("no-R Vbe=0.780 Vce=-0.050 Ic WDF={:.8e} ng={:.8e} Ib WDF={:.8e} ng={:.8e}",
+        currents[1], q.ic, currents[0], q.ib);
+    assert!((currents[1] - q.ic).abs() / q.ic.abs() < 1e-3);
+    assert!((currents[0] - q.ib).abs() / q.ib.abs() < 1e-3);
 }
