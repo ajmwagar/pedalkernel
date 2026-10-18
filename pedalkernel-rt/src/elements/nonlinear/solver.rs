@@ -147,6 +147,56 @@ std::thread_local! {
     static GROUPED_RESIDUAL_LOG: RefCell<Option<Vec<crate::Wave>>> = const { RefCell::new(None) };
 }
 
+/// Opt-in, one-shot capture of a grouped Newton solve that exhausts its
+/// iteration budget with a large *final* circuit residual. The workspace is
+/// copied before the solve so diagnostics can replay the exact frozen problem,
+/// including the cached Jacobian, without touching the audio path otherwise.
+#[cfg(feature = "diag")]
+#[derive(Clone, Debug)]
+pub struct GroupedFailureCapture {
+    pub n_ports: usize,
+    pub scattering: Vec<crate::Wave>,
+    pub known_incident: Vec<crate::Wave>,
+    pub port_resistances: Vec<crate::Wave>,
+    pub group_offsets: Vec<usize>,
+    pub initial_voltages: Vec<crate::Wave>,
+    pub final_voltages: Vec<crate::Wave>,
+    pub final_reflected: Vec<crate::Wave>,
+    pub workspace_before: NrWorkspace,
+    pub iterations: usize,
+    pub iteration_limit: usize,
+    pub tolerance: crate::Wave,
+    pub final_residual: crate::Wave,
+}
+
+#[cfg(feature = "diag")]
+struct GroupedFailureArm {
+    threshold: crate::Wave,
+    captured: Option<GroupedFailureCapture>,
+}
+
+#[cfg(feature = "diag")]
+std::thread_local! {
+    static GROUPED_FAILURE_CAPTURE: RefCell<Option<GroupedFailureArm>> = const { RefCell::new(None) };
+}
+
+/// Arm a one-shot grouped-solve capture on the current thread. Use only in
+/// diagnostics: an armed capture clones the small NR workspace each solve.
+#[cfg(feature = "diag")]
+pub fn arm_grouped_failure_capture(min_final_residual: crate::Wave) {
+    GROUPED_FAILURE_CAPTURE.with(|slot| {
+        *slot.borrow_mut() = Some(GroupedFailureArm {
+            threshold: min_final_residual,
+            captured: None,
+        });
+    });
+}
+
+#[cfg(feature = "diag")]
+pub fn take_grouped_failure_capture() -> Option<GroupedFailureCapture> {
+    GROUPED_FAILURE_CAPTURE.with(|slot| slot.borrow_mut().take().and_then(|arm| arm.captured))
+}
+
 /// Enable per-iteration residual logging for the grouped solver (std + test
 /// diagnostic). Each grouped-NR iteration appends its residual norm so callers
 /// can assert the Armijo line search produces a monotone non-increasing
@@ -910,6 +960,13 @@ pub fn multi_port_nr_solve_grouped_into(
         port_resistances
     );
 
+    #[cfg(feature = "diag")]
+    let replay_start = GROUPED_FAILURE_CAPTURE.with(|slot| {
+        slot.borrow().as_ref().and_then(|arm| {
+            arm.captured.is_none().then(|| (v_guess.to_vec(), ws.clone()))
+        })
+    });
+
     // Build port-to-group mapping and zero workspace
     let n_groups = device_groups.len();
     ws.zero_all(n_nl);
@@ -1264,6 +1321,48 @@ pub fn multi_port_nr_solve_grouped_into(
 
     // Track iteration cap hits
     let iter_cap_hit = last_residual >= tolerance;
+
+    #[cfg(feature = "diag")]
+    if let Some((initial_voltages, workspace_before)) = replay_start {
+        // Re-evaluate F at the final point: `last_residual` was measured
+        // before the final accepted Newton step and can overstate failure.
+        let mut final_residual = 0.0 as crate::Wave;
+        for i in 0..n_nl {
+            let mut fi = known_a[i] - v_guess[i] - port_resistances[i] * ws.currents[i];
+            for j in 0..n_nl {
+                fi += s_nl[i * n_nl + j]
+                    * (v_guess[j] - port_resistances[j] * ws.currents[j]);
+            }
+            final_residual = final_residual.max(fi.abs());
+        }
+        if ws.iters_used == max_iter && final_residual.is_finite() {
+            GROUPED_FAILURE_CAPTURE.with(|slot| {
+                let mut slot = slot.borrow_mut();
+                if let Some(arm) = slot.as_mut() {
+                    if arm.captured.is_none() && final_residual >= arm.threshold {
+                        arm.captured = Some(GroupedFailureCapture {
+                            n_ports: n_nl,
+                            scattering: s_nl.to_vec(),
+                            known_incident: known_a.to_vec(),
+                            port_resistances: port_resistances.to_vec(),
+                            group_offsets: group_port_offsets.to_vec(),
+                            initial_voltages,
+                            final_voltages: v_guess.to_vec(),
+                            final_reflected: (0..n_nl)
+                                .map(|i| (v_guess[i] - port_resistances[i] * ws.currents[i])
+                                    .clamp(-1000.0, 1000.0))
+                                .collect(),
+                            workspace_before,
+                            iterations: ws.iters_used,
+                            iteration_limit: max_iter,
+                            tolerance,
+                            final_residual,
+                        });
+                    }
+                }
+            });
+        }
+    }
 
     for i in 0..n_nl {
         let b = v_guess[i] - port_resistances[i] * ws.currents[i];

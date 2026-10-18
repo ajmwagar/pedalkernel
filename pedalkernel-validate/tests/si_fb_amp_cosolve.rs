@@ -157,3 +157,101 @@ fn si_fb_amp_co_solves_both_bjts() {
         );
     }
 }
+
+/// Manual diagnostic: capture the first driven, non-converged grouped solve and
+/// replay its *frozen* equations. This separates a Newton-path failure from a
+/// bad passive/source state feeding an otherwise solvable nonlinear network.
+#[cfg(feature = "diag")]
+#[test]
+#[ignore = "driven-solve investigation; inspect printed replay and continuation results"]
+fn si_fb_amp_replay_first_driven_failure() {
+    use pedalkernel_rt::elements::nonlinear::solver::{
+        arm_grouped_failure_capture, multi_port_nr_solve_grouped_into,
+        take_grouped_failure_capture, NlDeviceGroupIv, NrWorkspace,
+    };
+
+    let src = std::fs::read_to_string(pedal_path()).expect("read si_fb_amp.pedal");
+    let def = parse_pedal_file(&src).expect("parse si_fb_amp.pedal");
+    let sr = 48_000.0;
+    let amp = 0.01;
+    let mut proc = compile_pedal_with_options(&def, sr, runner_opts()).expect("compile");
+    for i in 0..sr as usize {
+        let x = amp * (2.0 * PI * 1_000.0 * i as f64 / sr).sin();
+        proc.process(x);
+    }
+
+    arm_grouped_failure_capture(1.0);
+    let mut peak = 0.0f64;
+    for i in sr as usize..(1.2 * sr) as usize {
+        let x = amp * (2.0 * PI * 1_000.0 * i as f64 / sr).sin();
+        peak = peak.max(proc.process(x).abs());
+    }
+    let Some(capture) = take_grouped_failure_capture() else {
+        eprintln!("no grouped failure above 1 V; output_peak={peak:.3}");
+        assert!(peak < 9.0, "driven output exceeded physical reference range");
+        return;
+    };
+    eprintln!("captured n={} iter={}/{} residual={:.6} tolerance={:.2e} output_peak={peak:.3}",
+        capture.n_ports, capture.iterations, capture.iteration_limit,
+        capture.final_residual, capture.tolerance);
+    eprintln!("  known_a={:?} Rp={:?} v_before={:?} v_after={:?}",
+        capture.known_incident, capture.port_resistances,
+        capture.initial_voltages, capture.final_voltages);
+
+    let stage = proc.stages.iter().find_map(|s| match s {
+        Stage::MultiNl(m) if m.n_nl == capture.n_ports => Some(m),
+        _ => None,
+    }).expect("captured stage");
+    let dg = stage.device_groups.as_ref().expect("grouped BJT stage");
+    let groups: Vec<&dyn NlDeviceGroupIv> = dg.groups.iter().map(|g| g.as_group_iv()).collect();
+    assert_eq!(dg.offsets, capture.group_offsets);
+    let max_group_ports = groups.iter().map(|g| g.n_ports()).max().unwrap();
+
+    let solve = |seed: &[f64], cached: bool, limit: usize| {
+        let mut v = seed.to_vec();
+        let mut ws = if cached {
+            capture.workspace_before.clone()
+        } else {
+            NrWorkspace::new_grouped(capture.n_ports, max_group_ports)
+        };
+        multi_port_nr_solve_grouped_into(
+            capture.n_ports, &capture.scattering, &capture.known_incident,
+            &capture.port_resistances, &groups, &capture.group_offsets,
+            &mut v, limit, capture.tolerance, &mut ws,
+        );
+        let mut residual = 0.0f64;
+        for i in 0..capture.n_ports {
+            let mut fi = capture.known_incident[i] - v[i]
+                - capture.port_resistances[i] * ws.currents[i];
+            for j in 0..capture.n_ports {
+                fi += capture.scattering[i * capture.n_ports + j]
+                    * (v[j] - capture.port_resistances[j] * ws.currents[j]);
+            }
+            residual = residual.max(fi.abs());
+        }
+        (v, ws, residual)
+    };
+
+    let (replayed_v, replayed_ws, replayed_residual) =
+        solve(&capture.initial_voltages, true, capture.iteration_limit);
+    eprintln!("  exact replay: residual={replayed_residual:.6} v={replayed_v:?}");
+    assert!(replayed_v.iter().zip(&capture.final_voltages)
+        .all(|(a, b)| (a - b).abs() < 1e-9), "frozen solve must replay exactly");
+    assert!(replayed_ws.b_nl.iter().zip(&capture.final_reflected)
+        .all(|(a, b)| (a - b).abs() < 1e-8), "reflected waves must replay exactly");
+
+    let (fresh_v, fresh_ws, fresh_residual) =
+        solve(&capture.initial_voltages, false, capture.iteration_limit);
+    eprintln!("  same seed, fresh Jacobian: residual={fresh_residual:.6} iter={} v={fresh_v:?}", fresh_ws.iters_used);
+    assert!(fresh_residual < capture.final_residual * 0.01,
+        "fresh solve should separate the cached path from the circuit root");
+
+    let spice_dc = [0.6605964, 3.5189854, 0.6267202, 1.494654];
+    for (name, seed) in [("fresh previous", capture.initial_voltages.as_slice()),
+        ("ngspice DC", spice_dc.as_slice())] {
+        for limit in [24, 96, 256] {
+            let (v, ws, residual) = solve(seed, false, limit);
+            eprintln!("  {name} / {limit}: residual={residual:.6} iter={} v={v:?}", ws.iters_used);
+        }
+    }
+}

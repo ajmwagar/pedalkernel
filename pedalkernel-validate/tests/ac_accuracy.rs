@@ -404,3 +404,21 @@ fn ac_accuracy_dashboard() {
         eprintln!("  (BA283 pro pedal absent — decomposition printed only for public circuits)");
     }
 }
+
+#[test]
+#[ignore = "focused si_fb_amp driven-solve diagnostic"]
+fn si_fb_amp_1khz_shape_probe() {
+    let circuit = CIRCUITS.iter().find(|c| c.name == "si_fb_amp").unwrap();
+    let golden = ngspice_window(circuit, TEST_FREQ).expect("ngspice golden");
+    let source = load_source(circuit).expect("public pedal");
+    let wdf = wdf_window(circuit, &source, TEST_FREQ);
+    let result = ac_accuracy::evaluate(
+        circuit.name, &wdf, &golden, SR, TEST_FREQ,
+        vec![FreqPoint { freq_hz: TEST_FREQ, gain_db: metrics::ac_gain_db(&wdf, &golden, TEST_FREQ, SR) }],
+        &AcThresholds::default(),
+    );
+    eprintln!("1k level={:+.3} dB shape={:.2} dB peak={:.3} V", result.gain_db, result.shape_spectral_db, wdf.iter().fold(0.0f64, |m, v| m.max(v.abs())));
+    for h in &result.harmonics {
+        eprintln!("h{} wdf={:.2} ng={:.2} delta={:.2} dBc", h.order, h.wdf_dbc, h.golden_dbc, h.error_db);
+    }
+}
