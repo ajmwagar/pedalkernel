@@ -139,37 +139,21 @@ fn fuzz_face_pnp_output_boundary_fuses_series_cap_into_load() {
     );
 }
 
-/// Companion reality-lock for the OTHER absence mode: `si_fb_amp` (the public
-/// BA283 proxy) compiles its feedback group via BLOCKWISE — the group never
-/// reaches the general-MNA call site, so the table is EMPTY (measured). That
-/// is DISTINCT from a populated `Unloaded{reason}` row: nothing analyzed the
-/// output boundary at all, and the `Cout → RL` load hangs off a blockwise
-/// stage that never feels it. The triage flag must still fire (unanalyzed ⇒
-/// open boundary). If blockwise routing changes and si_fb_amp starts reaching
-/// the call site, this test SHOULD fail — update it to lock the new reality.
+/// The public si_fb_amp now routes through general MNA and fuses Cout → RL
+/// into the two-BJT stage. Lock that analyzed load decision.
 #[test]
-fn si_fb_amp_boundary_table_is_empty_blockwise_path() {
+fn si_fb_amp_output_boundary_fuses_series_cap_into_load() {
     let proc = compile_public("circuits/active/si_fb_amp.pedal");
     println!(
         "{}",
         render_boundary_loads(&[("si_fb_amp".to_string(), proc.boundary_loads.clone())])
     );
 
-    assert!(
-        proc.boundary_loads.is_empty(),
-        "si_fb_amp is documented EMPTY-table today (blockwise path, no \
-         general-MNA analysis); the table now reads {:?} — routing changed, \
-         update this lock",
-        proc.boundary_loads
-    );
-    // The empty table is itself a triage signal: the output boundary was
-    // never analyzed, so the flag must fire (distinct wording from Unloaded).
-    let flag = unloaded_output_flag(&proc.boundary_loads)
-        .expect("empty table must raise the unanalyzed-output flag");
-    assert!(
-        flag.contains("empty table"),
-        "empty-table flag should name the absence mode, got: {flag}"
-    );
+    assert_eq!(proc.boundary_loads.len(), 1, "one analyzed output boundary");
+    let binding = &proc.boundary_loads[0];
+    assert!(matches!(&binding.model, BoundaryLoadSummary::SeriesCapIntoLoad { .. }));
+    assert_eq!(binding.disposition, BoundaryLoadDisposition::FusedUpstream);
+    assert!(unloaded_output_flag(&proc.boundary_loads).is_none());
 }
 
 /// fulltone_ocd (lkf1.3 reality lock): the `Volume` pot IS the trailing
