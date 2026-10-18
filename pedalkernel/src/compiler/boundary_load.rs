@@ -2600,22 +2600,35 @@ mod tests {
             // matrix and re-derives scattering + extraction right away.
             proc.set_control_immediate("Volume", v);
 
-            // DC settle on silence: the op must stay stable across
-            // re-stamps (the coupling cap blocks DC; v(out) → 0). A re-stamp
-            // kicks a REAL cap re-equilibration transient (τ ≈ Cout × network
-            // R ≈ 0.25 s), so give it 16k samples before measuring.
-            let mut dc_acc = 0.0f64;
-            for i in 0..16_000 {
-                let y = proc.process(0.0);
-                assert!(y.is_finite(), "non-finite output at Volume={v} (i={i})");
-                if i >= 15_000 {
-                    dc_acc += y;
+            // Cout discharges into Rload || VOL. Its load-only time constant
+            // is 10 uF × 50 kΩ = 0.5 s, so a fixed 0.33 s wait can mistake
+            // an ordinary control-step transient for a DC operating error.
+            // Require three consecutive quiet 0.1 s windows after at least
+            // one second, with a six-time-constant upper bound.
+            const WINDOW: usize = (SR as usize) / 10;
+            const MAX_WINDOWS: usize = 30;
+            let mut quiet_windows = 0;
+            let mut mean_abs = 0.0;
+            for window in 0..MAX_WINDOWS {
+                let mut abs_sum = 0.0;
+                for _ in 0..WINDOW {
+                    let y = proc.process(0.0);
+                    assert!(y.is_finite(), "non-finite output at Volume={v}");
+                    abs_sum += y.abs();
+                }
+                mean_abs = abs_sum / WINDOW as f64;
+                if window >= 9 && mean_abs < 1e-4 {
+                    quiet_windows += 1;
+                } else {
+                    quiet_windows = 0;
+                }
+                if quiet_windows == 3 {
+                    break;
                 }
             }
-            let dc = dc_acc / 1000.0;
-            assert!(
-                dc.abs() < 1e-4,
-                "DC op should be stable after re-stamp at Volume={v}: dc={dc}"
+            assert_eq!(
+                quiet_windows, 3,
+                "DC op did not settle after re-stamp at Volume={v} within 3 s: mean |out|={mean_abs}"
             );
 
             // Small-signal RMS at 440 Hz.

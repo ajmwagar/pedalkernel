@@ -156,14 +156,15 @@ fn build_general_mna_from_edges_inner(
 
     // Adapted (input voltage-source) port reference resistance = the source's own
     // (low/known) impedance. When we pulled the true global source node + its
-    // coupling cap into the group (`input_coupling_included`), the adapted port
-    // sits at the actual signal source, which is near-ideal (low Z) — use a small
+    // coupling cap into the group (`input_coupling_included`), or the group
+    // already owns that node, the adapted port sits at the actual signal
+    // source, which is near-ideal (low Z) — use a small
     // line-source impedance instead of the legacy 1 kΩ placeholder, so the WDF
     // input divider (source -> Cin -> Rin -> base) is not artificially loaded.
     // Inter-stage / boundary-fallback adapted ports keep the legacy 1 kΩ (their
     // true driving-point impedance is the upstream stage, not a known source), so
-    // no existing non-cap-coupled circuit changes.
-    let adapted_source_r: f64 = if input_coupling_included {
+    // non-source boundary groups retain their upstream driving impedance.
+    let adapted_source_r: f64 = if input_coupling_included || node_set.contains(&graph.in_node) {
         std::env::var("PK_RADAPT")
             .ok()
             .and_then(|s| s.parse::<f64>().ok())
