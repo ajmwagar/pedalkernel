@@ -1512,23 +1512,17 @@ impl<'a> BiasSeed for TriodeSeed<'a> {
 ///   `node_dc_voltage` arm order); PNP is handled by the magnitude mirror
 ///   `v_drive = |supply| - Vth|`.
 /// - [`WdfStageBfs`](Self::WdfStageBfs) — `WdfStageDirect` in every respect
-///   EXCEPT that the cap-aware [`find_load_resistor_bfs`] runs as a fallback
-///   behind each direct-edge probe.  pedalkernel-3gv6 added this as the
-///   CANDIDATE production breadth for shunt-feedback-biased bases and then
-///   REJECTED it; it has no production call-site, and two tests say why:
+///   EXCEPT that resistor-only search runs behind each direct-edge probe.
+///   Divider arms use [`find_series_divider_arm`], while load/emitter discovery
+///   retains [`find_load_resistor_bfs`]. This remains a test-only candidate:
 ///   - `shunt_feedback_base_undeterminable_under_every_finder_flavor` — the
 ///     breadth does not help the motivating circuits at all.  A shunt-feedback
 ///     base has no resistor-only path to ANY rail (the feedback bus dead-ends
 ///     on transistor terminals), so R1 is missing under every flavor.  That
 ///     needs a closed-loop DC solve, not a wider local search.
-///   - `bfs_base_divider_reports_first_series_resistor_not_the_arm` — where
-///     the breadth DOES fire it is actively harmful: `find_load_resistor_bfs`
-///     returns the FIRST resistor on the path, not the series total, so a
-///     divider behind a grid-stopper yields a Thévenin that is qualitatively
-///     wrong (1 kΩ / 8.18 V instead of 48 kΩ / 1.55 V) and saturates the
-///     stage.  Enabling it in production would trade a known-absent bias for
-///     a confidently-wrong one.  Flip the production call-site only once the
-///     BFS returns a SERIES TOTAL for divider arms.
+///   - a resistor-only path cannot resolve shunt feedback, and even a plain
+///     divider may be loaded by the DC input network. Correct arm resistance
+///     alone does not qualify the production Q-point.
 /// - [`DividerBfs`](Self::DividerBfs) — the ko5g.1 `BjtNpnSeed` breadth
 ///   (currently exercised by characterization tests only, NO production
 ///   call-site): GRAPH-WIDE R1/R2/RC search, direct-edge first then cap-aware
@@ -1725,6 +1719,13 @@ impl<'a> BjtSeed<'a> {
                 None
             }
         };
+        let divider_bfs = |from: NodeId, to: NodeId, edges: &[usize]| -> Option<f64> {
+            if params.bfs_fallback {
+                find_series_divider_arm(from, to, edges, graph)
+            } else {
+                None
+            }
+        };
 
         // PRESERVED DIFFERENCE: `WdfStageDirect` searches the STAGE edge set it
         // was handed; `DividerBfs` searches the whole graph.  This applies to
@@ -1752,7 +1753,7 @@ impl<'a> BjtSeed<'a> {
                 .or_else(|| {
                     rails
                         .iter()
-                        .find_map(|&rail| bfs(node, rail, edges).map(|r| (r, rail)))
+                        .find_map(|&rail| divider_bfs(node, rail, edges).map(|r| (r, rail)))
                 })
         };
         let (r1, base_rail) = find_rail_resistor(base_node, divider_edges)
@@ -1782,7 +1783,7 @@ impl<'a> BjtSeed<'a> {
         // `locate_divider_bfs` still hard-required R2.  Unifying the two
         // locates is what makes that impossible to regress again.
         let r2 = direct(base_node, graph.gnd_node, divider_edges)
-            .or_else(|| bfs(base_node, graph.gnd_node, divider_edges));
+            .or_else(|| divider_bfs(base_node, graph.gnd_node, divider_edges));
         let (vth_divider, rth) = match r2 {
             Some(r2) => {
                 if r1 + r2 <= 0.0 {
@@ -2172,25 +2173,7 @@ pub(super) fn find_load_resistor_bfs(
     edge_indices: &[usize],
     graph: &CircuitGraph,
 ) -> Option<f64> {
-    use super::component::EdgeKind;
-
-    // Build adjacency restricted to resistor (Linear) edges only.
-    // Caps and inductors are open at DC — skip them.
-    let mut adj: HashMap<NodeId, Vec<(NodeId, f64)>> = HashMap::new();
-    for &eidx in edge_indices {
-        if graph.effective_edge_kind(eidx) != EdgeKind::Linear {
-            continue;
-        }
-        let e = &graph.edges[eidx];
-        let Some(r) = graph.components[e.comp_idx].kind.resistance() else {
-            continue;
-        };
-        if r <= 0.0 || !r.is_finite() {
-            continue;
-        }
-        adj.entry(e.node_a).or_default().push((e.node_b, r));
-        adj.entry(e.node_b).or_default().push((e.node_a, r));
-    }
+    let adj = resistor_adjacency(edge_indices, graph);
 
     // BFS from device_node.  Track the first resistor stepped through.
     // We want the first edge that leads *toward* rail_node.
@@ -2216,6 +2199,87 @@ pub(super) fn find_load_resistor_bfs(
     }
 
     None
+}
+
+/// Resistor-only DC graph shared by the load and divider-arm queries.
+fn resistor_adjacency(
+    edge_indices: &[usize],
+    graph: &CircuitGraph,
+) -> HashMap<NodeId, Vec<(NodeId, f64)>> {
+    use super::component::EdgeKind;
+
+    let mut adj: HashMap<NodeId, Vec<(NodeId, f64)>> = HashMap::new();
+    for &eidx in edge_indices {
+        if graph.effective_edge_kind(eidx) != EdgeKind::Linear {
+            continue;
+        }
+        let e = &graph.edges[eidx];
+        let Some(r) = graph.components[e.comp_idx].kind.resistance() else {
+            continue;
+        };
+        if r <= 0.0 || !r.is_finite() {
+            continue;
+        }
+        adj.entry(e.node_a).or_default().push((e.node_b, r));
+        adj.entry(e.node_b).or_default().push((e.node_a, r));
+    }
+
+    adj
+}
+
+/// Sum a resistor-only, unbranched DC arm from a device terminal to one rail.
+/// Starting terminals and rail endpoints may branch; any intermediate resistor
+/// junction must have exactly two incident resistor edges. Multiple routes to
+/// the same rail are parallel paths, not a series total, and are refused.
+fn find_series_divider_arm(
+    device_node: NodeId,
+    rail_node: NodeId,
+    edge_indices: &[usize],
+    graph: &CircuitGraph,
+) -> Option<f64> {
+    if device_node == rail_node {
+        return None;
+    }
+    let adj = resistor_adjacency(edge_indices, graph);
+    let mut found = None;
+    for &(first, first_r) in adj.get(&device_node)? {
+        let mut seen = HashSet::new();
+        seen.insert(device_node);
+        let (mut prev, mut node, mut total) = (device_node, first, first_r);
+        loop {
+            if node == rail_node {
+                if found.is_some() {
+                    return None;
+                }
+                found = Some(total);
+                break;
+            }
+            if !seen.insert(node)
+                || node == graph.gnd_node
+                || node == graph.vcc_node
+                || graph.supply_nodes.contains(&node)
+                || graph.supply_voltages.contains_key(&node)
+            {
+                break;
+            }
+            let Some(neighbors) = adj.get(&node) else {
+                break;
+            };
+            if neighbors.len() != 2 {
+                break;
+            }
+            let Some(&(next, r)) = neighbors.iter().find(|&&(neighbor, _)| neighbor != prev) else {
+                break;
+            };
+            total += r;
+            if !total.is_finite() {
+                break;
+            }
+            prev = node;
+            node = next;
+        }
+    }
+    found
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -6787,31 +6851,17 @@ mod tests {
         }
     }
 
-    /// WHY the production WDF call-site stays on [`BjtFinderFlavor::
-    /// WdfStageDirect`] rather than the BFS-enabled preset (pedalkernel-3gv6).
-    ///
-    /// [`find_load_resistor_bfs`] returns the FIRST resistor stepped through on
-    /// the shortest resistor-only path — which is the right answer for a "load
-    /// resistor hiding behind a coupling cap" (its original job) and the WRONG
-    /// answer for a DIVIDER ARM, where the Thévenin needs the SERIES TOTAL.
-    ///
-    /// On the `R_stop` fixture (base ← 1 k grid-stopper ← 47 k ← VCC, 10 k to
-    /// GND) the true divider is R1 = 48 k, giving
-    ///     vth = 9 · 10k/58k = 1.552 V,  rth = 48k‖10k = 8.276 kΩ
-    /// but BFS reports R1 = 1 kΩ (the stopper alone), giving
-    ///     vth = 9 · 10k/11k = 8.182 V,  rth = 1k‖10k = 909 Ω
-    /// — a base driven 6.6 V too hard through a 9× too-stiff source, which the
-    /// load-line then solves into hard SATURATION (Vce ≈ 0.03 V) instead of the
-    /// active-region Q-point the stage really has.
-    ///
-    /// A confidently-wrong bias is worse than a known-absent one, so the
-    /// breadth stays off in production until the BFS returns a series total.
+    /// A stopper plus rail resistor is one series divider arm. The legacy load
+    /// query must still return its first resistor; the divider query must sum
+    /// both and produce the correct Thévenin equivalent. The input is coupled
+    /// through a capacitor so it does not load the divider at DC.
     #[test]
-    fn bfs_base_divider_reports_first_series_resistor_not_the_arm() {
+    fn bfs_base_divider_sums_series_arm_without_changing_load_query() {
         let graph = parse_graph(
             r#"pedal "test" { supply 9V
                 components {
                     Q1: npn(2n3904)
+                    Cin: cap(1u)
                     R_stop: resistor(1k)
                     R1: resistor(47k)
                     R2: resistor(10k)
@@ -6828,7 +6878,8 @@ mod tests {
                     RC.b -> Q1.collector
                     Q1.emitter -> RE.a
                     RE.b -> gnd
-                    in -> Q1.base
+                    in -> Cin.a
+                    Cin.b -> Q1.base
                     Q1.collector -> out
                 }
                 controls {}
@@ -6850,37 +6901,59 @@ mod tests {
         };
         let topo = seed
             .locate_bias_topology(&all_edges, &graph, &network_bias, 9.0)
-            .expect("the BFS preset DOES locate a (wrong) divider through R_stop");
+            .expect("BFS preset should locate the series divider arm");
 
         assert!(
-            (topo.r_control_thevenin - 909.09).abs() < 1.0,
-            "BFS reports the STOPPER as R1: rth={:.1} Ω (expected the first-resistor \
-             artifact 909 Ω, true divider rth={true_rth:.1} Ω)",
+            (topo.r_control_thevenin - true_rth).abs() < 1.0,
+            "divider rth={:.1} Ω, expected {true_rth:.1} Ω",
             topo.r_control_thevenin
         );
         assert!(
-            (topo.v_control_thevenin - 8.1818).abs() < 1e-3,
-            "BFS over-drives the base: vth={:.4} V (expected the first-resistor artifact \
-             8.1818 V, true divider vth={true_vth:.4} V)",
+            (topo.v_control_thevenin - true_vth).abs() < 1e-3,
+            "divider vth={:.4} V, expected {true_vth:.4} V",
             topo.v_control_thevenin
         );
-        assert!(
-            topo.r_control_thevenin < true_rth / 5.0 && topo.v_control_thevenin > true_vth * 4.0,
-            "the whole point of this pin is that the BFS Thévenin is not merely \
-             approximate but qualitatively wrong (rth {:.1} vs {true_rth:.1}, \
-             vth {:.4} vs {true_vth:.4})",
-            topo.r_control_thevenin,
-            topo.v_control_thevenin
+        let base = graph.node_names["Q1.base"];
+        assert_eq!(
+            find_load_resistor_bfs(base, graph.vcc_node, &all_edges, &graph),
+            Some(1_000.0)
         );
+        assert_eq!(
+            find_series_divider_arm(base, graph.vcc_node, &all_edges, &graph),
+            Some(48_000.0)
+        );
+    }
 
-        // …and the load line then lands in hard saturation.
-        let op = solve_located_operating_point(&seed, &topo)
-            .expect("the wrong topology still solves — that is exactly the hazard");
-        assert!(
-            op.output_warm_start < 0.2,
-            "the BFS Thévenin saturates the stage (Vce warm-start {:.4} V); a real \
-             47k/10k CE stage sits mid-rail",
-            op.output_warm_start
+    #[test]
+    fn series_divider_arm_refuses_branched_junction() {
+        let graph = parse_graph(
+            r#"pedal "branched arm" { supply 9V
+                components {
+                    Q1: npn(2n3904)
+                    R_stop: resistor(1k)
+                    R_rail: resistor(47k)
+                    R_branch: resistor(22k)
+                    R_ground: resistor(10k)
+                }
+                nets {
+                    Q1.base -> R_stop.a, R_ground.a
+                    R_stop.b -> R_rail.a, R_branch.a
+                    R_rail.b -> vcc
+                    R_branch.b -> gnd
+                    R_ground.b -> gnd
+                    Q1.emitter -> gnd
+                    Q1.collector -> out
+                    in -> Q1.base
+                }
+                controls {}
+            }"#,
+        );
+        let base = graph.node_names["Q1.base"];
+        let all_edges: Vec<usize> = (0..graph.edges.len()).collect();
+        assert_eq!(
+            find_series_divider_arm(base, graph.vcc_node, &all_edges, &graph),
+            None,
+            "branch current prevents a plain series sum"
         );
     }
 }
