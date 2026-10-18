@@ -231,9 +231,13 @@ fn ba283_wdf_vs_spice() {
     eprintln!("    WDF AC amp @2× settle = {amp_long:.5} V → Δ {stab:+.3} dB (steady-state check)");
     assert!(stab.abs() < 0.3, "WDF AC level moved {stab:+.3} dB on 2× settle — not steady state");
 
-    // No hard accuracy gate yet — the BA283 has a known large gain deficit
-    // (the adapted-input-port-impedance investigation). The point here is that
-    // the AC gain number is now a TRUSTWORTHY steady-state figure.
+    // The settled 1 kHz level is the qualified BA283 milestone. The current
+    // engine measures -0.05 dB against ngspice; leave margin for numerical
+    // differences while rejecting a return to the former ~30 dB deficit.
+    assert!(
+        ac_gain.is_finite() && ac_gain.abs() <= 0.5,
+        "{GOLDEN} settled 1 kHz gain differs from ngspice by {ac_gain:+.3} dB (limit ±0.5 dB)"
+    );
 }
 
 /// PRIMARY DELIVERABLE (pedalkernel-9u6u.2 Phase B): the BA283 grouped-NR
@@ -249,12 +253,9 @@ fn ba283_wdf_vs_spice() {
 ///  2. The transconductance **is applied**: across the signal swing the realized
 ///     `dIc ≈ gm·dVbe` for the conducting devices (ratio ≈ 1).
 ///
-/// The diagnostic finding (logged, not asserted, since it is the bug under
-/// investigation): the INPUT transistor TR1 settles near cutoff at runtime
-/// (`Vbe ≈ 0.36 V`, `Ic ≈ 7 µA`, realized `gm ≈ 2.7e-4 S` — ~120× below the
-/// design 0.033 S the static `cross_gm` shows). The −49.5 dB gain deficit is a
-/// DC **operating-point** problem (TR1 starved), NOT a failure to apply the
-/// transconductance in the solve.
+/// Capture starts only after the same one-second settling window used by the
+/// SPICE comparison. Earlier short warmups mixed coupling-cap charging with
+/// operating-point measurements and described a now-fixed gain deficit.
 ///
 /// Run: `cargo test -p pedalkernel-validate --features diag --test neve1073_spice
 ///       ba283_runtime_nr -- --nocapture`
@@ -274,7 +275,7 @@ fn ba283_runtime_nr() {
     // grouped-NR snapshot reset each block.
     const BLOCK: usize = 128;
     const NBLOCKS: usize = 48;
-    let warmup = 2 * BLOCK; // let the DC ramp + coupling caps settle.
+    let warmup = (SETTLE_S * SR) as usize;
     for i in 0..warmup {
         proc.process(SINE_AMP * (2.0 * PI * TEST_FREQ * i as f64 / SR).sin());
     }
@@ -391,8 +392,8 @@ fn ba283_runtime_nr() {
         // 2N3055 output device ~0.5 V through CUTOFF per cycle (the loaded
         // ngspice golden shows the same clipping, THD −16 dB); evaluating
         // gm·dVbe across an exponential clip is meaningless there. Large-swing
-        // devices are exempted here and covered by `ac_accuracy` (per-harmonic
-        // WDF-vs-ngspice match) instead.
+        // devices are exempted here; `ac_accuracy` reports the per-harmonic
+        // WDF-vs-ngspice difference separately.
         if dvbe.abs() > 1e-4 && dvbe.abs() < 0.052 && gm_avg.abs() > 1e-6 {
             assert!(
                 (ratio - 1.0).abs() < 0.35,
@@ -402,30 +403,18 @@ fn ba283_runtime_nr() {
             eprintln!(
                 "    (group {g}: dVbe={dvbe:.3} V exceeds the small-signal window — \
                  large-swing/clipping regime, gm-linearity check not applicable; \
-                 fidelity gated by ac_accuracy THD instead)"
+                 inspect ac_accuracy THD instead)"
             );
         }
     }
 
-    // Realized chain gain over the window (the −49.5 dB level).
+    // Peak gain is a diagnostic only: the settled single-bin comparison above
+    // is the accuracy gate, and this waveform can clip.
     let realized = if in_peak > 1e-12 { out_peak / in_peak } else { 0.0 };
     eprintln!(
-        "\n  realized peak chain gain over window: {realized:.4}x ({:+.2} dB)  [design ~97x]",
+        "\n  realized peak chain gain over window: {realized:.4}x ({:+.2} dB)  [diagnostic; waveform may clip]",
         if realized > 0.0 { 20.0 * realized.log10() } else { f64::NEG_INFINITY }
     );
-
-    // Diagnostic (logged, not asserted): flag any input-side BJT starved near
-    // cutoff — the operating-point bug behind the gain deficit.
-    let last = series.last().unwrap();
-    for (g, r) in last.iter().enumerate() {
-        if (r.v_be as f64) < 0.5 && (r.i_c as f64) < 1e-4 {
-            eprintln!(
-                "  ⚠ group {g} STARVED near cutoff at runtime: Vbe={:.3}V Ic={:.2e}A gm={:.5}S \
-                 (a conducting Si BJT needs Vbe≈0.65V) → this is the gain deficit's DC root cause",
-                r.v_be, r.i_c, r.gm
-            );
-        }
-    }
 
     assert!(out_peak > 1e-9, "BA283 output is silence");
 }

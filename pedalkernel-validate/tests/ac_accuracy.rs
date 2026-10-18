@@ -5,9 +5,9 @@
 //! actually measured. It exists because `normalized_rms_error_db` DEGENERATES for
 //! a pure-gain-offset circuit — when the WDF and golden differ only by a scalar
 //! level `k`, that difference metric reads |k−1| and can neither see the true
-//! level gap nor the shape. The BA283 is exactly such a circuit (a clean Class-A
-//! gain block sitting at a fixed +2.42 dB level offset with the DC servo on), so a
-//! single-bin gain scalar was all the old `ba283_wdf_vs_spice` test could report.
+//! level gap nor the shape. The BA283 now matches the 1 kHz level closely, but
+//! its remaining waveform-shape error needs separate spectral and harmonic
+//! measurements beyond the scalar `ba283_wdf_vs_spice` gate.
 //!
 //! The fix (see `metrics::ac_accuracy`) SEPARATES the dimensions:
 //!   1. LEVEL    — `ac_gain_db` at the 1 kHz tone (the scalar offset).
