@@ -2023,66 +2023,71 @@ pub(in crate::compiler) fn find_flow_groups(
                     }
                     let elem_i = &active_elements[ei];
                     let elem_j = &active_elements[ej];
-                    if rails.contains(&elem_i.output_node) || rails.contains(&elem_j.input_node) {
+                    if rails.contains(&elem_j.input_node) {
                         continue;
                     }
-                    let mut feedback_block = terminal_block.clone();
-                    for &node in &graph.output_pin_nodes {
-                        if node != elem_i.output_node && !rails.contains(&node) {
-                            feedback_block.insert(node);
+                    for &out_node in &elem_i.output_nodes {
+                        if rails.contains(&out_node) {
+                            continue;
                         }
-                    }
-                    for pins in &graph.nullor_pins {
-                        for node in [pins.pos_node, pins.neg_node] {
-                            if node != elem_i.input_node
-                                && node != elem_j.input_node
-                                && !rails.contains(&node)
-                            {
+                        // A BJT's emitter can carry the feedback signal even
+                        // when its collector is the primary output. Search the
+                        // same output-side nodes used by the flow graph so an
+                        // emitter return (Q2.emitter -> Rf -> Q1.base) is not
+                        // silently classified as a non-feedback group.
+                        let mut feedback_block = terminal_block.clone();
+                        for &node in &graph.output_pin_nodes {
+                            if node != out_node && !rails.contains(&node) {
                                 feedback_block.insert(node);
                             }
                         }
-                    }
-                    for (k, other) in active_elements.iter().enumerate() {
-                        let other_comp = &graph.components[graph.edges[other.edge_idx].comp_idx];
-                        if k != ei && k != ej {
-                            if active_output_blocks_passive_reachability(other, graph, &rails) {
-                                feedback_block.extend(
-                                    other
-                                        .output_nodes
-                                        .iter()
-                                        .copied()
-                                        .filter(|node| !rails.contains(node)),
-                                );
-                            }
-                            if other_comp.kind.feedback_input_is_barrier()
-                                && !rails.contains(&other.input_node)
-                            {
-                                feedback_block.insert(other.input_node);
+                        for pins in &graph.nullor_pins {
+                            for node in [pins.pos_node, pins.neg_node] {
+                                if node != elem_i.input_node
+                                    && node != elem_j.input_node
+                                    && !rails.contains(&node)
+                                {
+                                    feedback_block.insert(node);
+                                }
                             }
                         }
+                        for (k, other) in active_elements.iter().enumerate() {
+                            let other_comp = &graph.components[graph.edges[other.edge_idx].comp_idx];
+                            if k != ei && k != ej {
+                                if active_output_blocks_passive_reachability(other, graph, &rails) {
+                                    feedback_block.extend(
+                                        other
+                                            .output_nodes
+                                            .iter()
+                                            .copied()
+                                            .filter(|node| !rails.contains(node)),
+                                    );
+                                }
+                                if other_comp.kind.feedback_input_is_barrier()
+                                    && !rails.contains(&other.input_node)
+                                {
+                                    feedback_block.insert(other.input_node);
+                                }
+                            }
+                        }
+                        // Don't block the DFS endpoints (mirrors the
+                        // self-feedback path above). A sibling BJT port may
+                        // share the chosen output node.
+                        feedback_block.remove(&out_node);
+                        feedback_block.remove(&elem_j.input_node);
+                        let mut path = Vec::new();
+                        let mut visited = HashSet::new();
+                        visited.insert(out_node);
+                        dfs_find_paths_blocked(
+                            out_node,
+                            elem_j.input_node,
+                            &adj,
+                            &feedback_block,
+                            &mut visited,
+                            &mut path,
+                            &mut feedback_set,
+                        );
                     }
-                    // Don't block the DFS endpoints (mirrors the self-feedback
-                    // path above, which removes its own output/input from the
-                    // block). A sibling port of elem_i shares elem_i's output
-                    // node, so without this the DFS can't leave the device's own
-                    // collector — the resistor-coupled feedback (Fuzz Face:
-                    // Q1.collector -> R4 -> Q2.base, Q2.collector -> R2 ->
-                    // Q1.base) is never collected, leaving feedback_edges empty
-                    // and the loop mis-routed as a non-feedback (split) group.
-                    feedback_block.remove(&elem_i.output_node);
-                    feedback_block.remove(&elem_j.input_node);
-                    let mut path = Vec::new();
-                    let mut visited = HashSet::new();
-                    visited.insert(elem_i.output_node);
-                    dfs_find_paths_blocked(
-                        elem_i.output_node,
-                        elem_j.input_node,
-                        &adj,
-                        &feedback_block,
-                        &mut visited,
-                        &mut path,
-                        &mut feedback_set,
-                    );
                 }
             }
         }

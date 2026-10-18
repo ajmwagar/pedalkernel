@@ -4,18 +4,11 @@
 //! bistable `xref_feedback_amp` reference: two DC-coupled 2N3904 common-emitter
 //! stages with GLOBAL DEGENERATIVE feedback (Q2 emitter -> Rf -> Q1 base). It is
 //! ngspice-verified to bias to a single mid-rail root (nout ~4.35 V, both BJTs
-//! active, holds flat) and the WDF tracks ngspice to ~0 dB RMS/peak.
+//! active, holds flat). Its AC fidelity is tracked by `ac_accuracy`.
 //!
-//! FINDING (calibrated against xref on this same engine): because Q1's emitter
-//! is HARD-GROUNDED (per the verified design), Q1 collapses to a single-port
-//! common-emitter WDF root and never enters the rigid/Blockwise multi-port NL
-//! grouping. The two BJTs therefore compile to SEPARATE Wdf-root stages rather
-//! than one co-solved group. (The reference xref — both emitters bypassed, hence
-//! multi-port — DOES form a Blockwise block_count=2 / MultiNl n_nl=4 group on the
-//! identical engine.) So on this engine the grouped-Newton co-solve is gated on
-//! multi-port BJT topology, not merely on the presence of resistor-coupled
-//! feedback. The grouping test below is therefore `#[ignore]`d as a documented
-//! gap, not deleted.
+//! The flow graph places both BJTs in one SCC. Feedback classification must
+//! search Q2's emitter as an output-side node: the return resistor is
+//! Q2.emitter -> Rf -> Q1.base, while Q2.collector is its primary output.
 //!
 //! Run: `cargo test -p pedalkernel-validate --test si_fb_amp_cosolve -- --nocapture`
 
@@ -126,12 +119,9 @@ fn si_fb_amp_compiles_stable_and_passes_signal() {
     );
 }
 
-/// DOCUMENTED GAP (ignored): the exact verified design does NOT co-solve into a
-/// single MultiNl/Blockwise group on this engine, because Q1's grounded emitter
-/// makes it a single-port WDF root. Kept as an executable record of the finding
-/// (calibration: xref, with bypassed multi-port emitters, DOES group here).
+/// The two DC-coupled BJTs and emitter-return feedback must share a solve in
+/// both the default and forced-monolithic compilation paths.
 #[test]
-#[ignore = "grounded-emitter Q1 collapses to single-port WDF root; co-solve grouping needs multi-port BJTs (calibrated vs xref)"]
 fn si_fb_amp_co_solves_both_bjts() {
     let src = std::fs::read_to_string(pedal_path()).expect("read si_fb_amp.pedal");
     let def = parse_pedal_file(&src).expect("parse si_fb_amp.pedal");

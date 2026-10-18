@@ -304,6 +304,14 @@ fn ac_accuracy_dashboard() {
     // decisive, structurally-complete AC result on every machine.
     if let Some(r) = results.iter().find(|r| r.circuit == "si_fb_amp") {
         assert!(r.gain_db.is_finite(), "si_fb_amp AC gain must be finite");
+        // Emitter-return feedback co-solve moves the level error from
+        // -24.61 dB to +3.72 dB. Retain this interim guard while the
+        // adapted-input-port and nonlinear-shape gaps are resolved.
+        assert!(
+            r.gain_db.abs() < 6.0,
+            "si_fb_amp 1 kHz WDF/SPICE level gap is {:+.2} dB (interim limit ±6 dB)",
+            r.gain_db
+        );
         assert_eq!(r.response.len(), SWEEP.len(), "si_fb_amp full sweep");
         assert_ne!(
             r.verdict,
