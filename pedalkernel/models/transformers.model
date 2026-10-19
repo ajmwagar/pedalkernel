@@ -19,8 +19,9 @@
 
 # Neve 1073 iron (Marinair / Carnhill LO1166-class). REPRESENTATIVE specs for the
 # 500-series 1073 build-to reference (pedalkernel-pro/pedals/500/1073) — correct
-# class and ratios, NOT yet reconciled against a measured LO1166 datasheet. Lock
-# these before product (see that README §"Path to 1:1"). Mic input is step-up
-# (1:8 ≈ +18 dB), output is step-down (2:1) to drive 600 Ω line.
-.TRANSFORMER NEVE-1073-INPUT  LP=0.2 K=0.9995 RP=30  RS=2k   LLP=0.3m LLS=19.2m LM=0.2  RC=200k CP=220p N1=1 N2=8
+# class, NOT yet reconciled against measured winding/core data. The Neve
+# E/10006 block drawing labels the high mic winding 1.2k and secondary 4.8k,
+# implying 1:2 turns; the former 1:8 value was incompatible with that drawing.
+# Loss/parasitic values remain provisional. Output is representative 2:1.
+.TRANSFORMER NEVE-1073-INPUT  LP=0.2 K=0.9995 RP=30  RS=2k   LLP=0.3m LLS=1.2m LM=0.2  RC=200k CP=220p N1=1 N2=2
 .TRANSFORMER NEVE-1073-OUTPUT LP=2   K=0.999  RP=120 RS=30   LLP=20m  LLS=5m    LM=1.98 RC=500k CP=180p N1=2 N2=1

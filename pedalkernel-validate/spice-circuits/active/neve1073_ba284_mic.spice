@@ -1,0 +1,35 @@
+* BA284 first microphone amplifier (T1-T3), fixed external loading.
+* Neve drawing EX/10,284, first section in the 1073/1084 service manual.
+* https://medias.audiofanzine.com/files/neve-1073-1084-user-manual-issue5-478436.pdf
+* This deck is independently solved by ngspice; external sensitivity switch
+* and transformer are out of scope. Nodes mirror the private .pedal transcription.
+VCC vcc 0 DC 24
+R1 v_in 0 120k
+C1 v_in nb1 10u
+R2 nb1 nbias 68k
+C2 nb1 nc1 100p
+C3 nb1 ne1 1500p
+Q1 nc1 nb1 ne1 QBC184C
+R3 vcc npre 33k
+R4 npre nc1 47k
+C5 npre 0 22u
+C4 nc1 0 680p
+R5 vcc nc2 5.1k
+Q2 nc2 nc1 ne2 QBC184C
+R6 ne2 nbias 470
+C7 ne2 ns 22u
+R8 ns 0 10k
+R7 nbias 0 1.5k
+C6 nbias 0 125u
+Q3 vcc nc2 nd QBC184C
+R9 nd ne1 2.2k
+R10 ne1 0 390
+C9 ne1 nt 400u
+R11 nt 0 1.8k
+C26 nd 0 1000p
+C8 nd v_out 22u
+R12 v_out 0 51k
+
+.MODEL QBC184C NPN(IS=14.8f BF=500 BR=10 NF=1.0 NR=1.0 VAF=50 VAR=15
++ IKF=100m IKR=200m ISE=10p NE=1.5 ISC=0 NC=2.0 RB=500 RE=0.5 RC=1
++ CJE=15p VJE=0.65 MJE=0.33 CJC=5p VJC=0.5 MJC=0.33 TF=0.5n TR=10n)
