@@ -694,6 +694,11 @@ fn build_general_mna_from_edges_inner(
                 &reactive_edges,
                 graph,
                 bake_cross_group_seed,
+                if node_set.contains(&graph.in_node) {
+                    Some(graph.in_node)
+                } else {
+                    find_input_boundary_node(all_edges, graph, &node_to_mna).winner_node
+                },
             );
         }
     }
@@ -974,6 +979,48 @@ fn find_output_extract_node(
     });
     if transformer_primary.is_some() {
         return transformer_primary;
+    }
+
+    // For a serial active stage followed by another expanded subcircuit, the
+    // global output is beyond this MNA. Extract at the furthest reachable
+    // non-rail boundary shared with an edge outside the stage. This includes
+    // the far plate of an output coupling capacitor rather than its biased
+    // transistor-side plate.
+    let stage_namespaces: HashSet<&str> = all_edges
+        .iter()
+        .filter_map(|&edge| {
+            graph.components[graph.edges[edge].comp_idx]
+                .id
+                .rsplit_once('.')
+                .map(|(namespace, _)| namespace)
+        })
+        .collect();
+    let entirely_expanded = all_edges
+        .iter()
+        .all(|&edge| graph.components[graph.edges[edge].comp_idx].id.contains('.'));
+    if stage_namespaces.len() == 1 && entirely_expanded {
+        let own_namespace = *stage_namespaces.iter().next().unwrap();
+        let distances = super::super::signal_flow::boundary_reachable_distances_from_in(graph);
+        let rails = super::super::signal_flow::rail_nodes(graph);
+        let downstream_boundary = graph
+            .edges
+            .iter()
+            .enumerate()
+            .filter(|(edge, item)| {
+                !edge_set.contains(edge)
+                    && graph.components[item.comp_idx]
+                        .id
+                        .rsplit_once('.')
+                        .is_some_and(|(namespace, _)| namespace != own_namespace)
+            })
+            .flat_map(|(_, edge)| [edge.node_a, edge.node_b])
+            .filter(|node| node_set.contains(node) && !rails.contains(node))
+            .filter_map(|node| distances.get(&node).map(|&distance| (distance, node)))
+            .max_by_key(|&(distance, node)| (distance, node))
+            .map(|(_, node)| node);
+        if downstream_boundary.is_some() {
+            return downstream_boundary;
+        }
     }
 
     // Op-amp feedback stage with the global `out` in a downstream stage: the
@@ -2697,6 +2744,7 @@ fn assemble_multi_nl_stage(
         supply_voltage: supply_voltage as crate::Wave,
         dc_blocker_x1: 0.0,
         dc_blocker_y1: 0.0,
+        dc_blocker_initialized: false,
         dc_ramp: initial_dc_ramp,
         initial_dc_ramp,
         initial_v_prev: initial_v.iter().map(|&v| v as crate::Wave).collect(),
@@ -2917,6 +2965,7 @@ fn apply_bjt_dc_qpoint(
     reactive_edges: &[(usize, OnePortKind)],
     graph: &CircuitGraph,
     bake_cross_group_seed: bool,
+    input_boundary_node: Option<NodeId>,
 ) {
     let n_nl = stage.dc_bias.len();
     if n_nl == 0 || nl_terminals.len() < n_nl {
@@ -3094,8 +3143,12 @@ fn apply_bjt_dc_qpoint(
     let resolve = |node: NodeId| -> Option<f64> {
         if node == graph.gnd_node || graph.ac_ground_nodes.contains(&node) {
             Some(0.0)
-        } else if node == graph.in_node || node == graph.out_node {
-            // AC-coupled I/O: the source / load network DC-references ground, so
+        } else if node == graph.in_node
+            || node == graph.out_node
+            || (Some(node) == input_boundary_node && !node_dc.contains_key(&node))
+        {
+            // AC-coupled I/O and unresolved local input boundaries: the
+            // source / load network DC-references ground, so
             // a coupling cap facing `in`/`out` charges to the full interior DC
             // voltage.  Treating the input node as "floating ⇒ 0 V across the
             // cap" seeded the BA283's Cin at 0 V instead of its true −1.03 V:

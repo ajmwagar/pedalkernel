@@ -5007,6 +5007,9 @@ pub struct MultiNlStage {
     pub dc_blocker_x1: crate::Wave,
     /// DC blocker state: previous output sample (y[n-1]).
     pub dc_blocker_y1: crate::Wave,
+    /// Whether the blocker has observed a sample at the full DC operating point.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub dc_blocker_initialized: bool,
     /// Pre-allocated workspace for NR solver (eliminates per-sample heap allocations).
     pub nr_workspace: crate::elements::nonlinear::solver::NrWorkspace,
     /// Pre-allocated process buffers.
@@ -7153,12 +7156,13 @@ impl MultiNlStage {
             // with α ≈ 0.9995 (fc ≈ 3.5Hz at 44.1kHz, below audible range).
             if !self.vcc_bias_all.is_empty() {
                 let x0 = if raw_out.is_finite() { raw_out } else { 0.0 };
-                if still_ramping {
+                if still_ramping || !self.dc_blocker_initialized {
                     // During DC ramp, seed the blocker state with the current
                     // DC operating point but output zero — the ramp transient
                     // is not audio, just NR solver initialization.
                     self.dc_blocker_x1 = x0;
                     self.dc_blocker_y1 = 0.0;
+                    self.dc_blocker_initialized = !still_ramping;
                     0.0
                 } else {
                     let y0 = x0 - self.dc_blocker_x1 + 0.9995 * self.dc_blocker_y1;
@@ -7311,6 +7315,7 @@ impl MultiNlStage {
         self.dc_ramp = self.initial_dc_ramp;
         self.dc_blocker_x1 = 0.0;
         self.dc_blocker_y1 = 0.0;
+        self.dc_blocker_initialized = false;
         if let Some(ref mut ss) = self.state_space {
             for v in &mut ss.x {
                 *v = 0.0;

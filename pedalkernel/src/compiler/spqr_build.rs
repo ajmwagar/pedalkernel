@@ -341,6 +341,7 @@ pub fn compile_via_spqr_with_options(
     let mut feedback_groups = super::signal_flow::find_flow_groups(&all_edges, &graph);
     merge_cross_reactive_groups_into_active_groups(&mut feedback_groups, &graph, &cut_edges);
     merge_input_coupling_into_active_groups(&mut feedback_groups, &graph, &cut_edges);
+    rehome_expanded_use_edges(&mut feedback_groups, &graph);
     // DSP-block pedals: bbd(), vca(), ... are GraphRole::Virtual, so the
     // netlist is galvanically cut at their in/out pins. Split any group that
     // spans a behavioral gap (the sides stay "connected" through ground only)
@@ -5733,6 +5734,63 @@ fn is_ground_clip_group(
             || graph.ac_ground_nodes.contains(&e.node_b);
         is_diode && to_gnd
     })
+}
+
+/// Keep edges from an expanded `use` with the group's active devices. Flow
+/// partitioning can place a cross-use coupling capacitor and its shunts in the
+/// downstream group, duplicating the upstream network in both MNA stages.
+/// Only namespaces with one unambiguous active owner are moved.
+fn rehome_expanded_use_edges(
+    groups: &mut [super::signal_flow::FlowGroup],
+    graph: &super::graph::CircuitGraph,
+) {
+    use std::collections::HashMap;
+    let namespace = |edge: usize| {
+        graph.components[graph.edges[edge].comp_idx]
+            .id
+            .rsplit_once('.')
+            .map(|(prefix, _)| prefix)
+    };
+    let mut owners: HashMap<&str, Option<usize>> = HashMap::new();
+    for (group_idx, group) in groups.iter().enumerate() {
+        for &edge in &group.active_edges {
+            if let Some(prefix) = namespace(edge) {
+                owners
+                    .entry(prefix)
+                    .and_modify(|owner| {
+                        if *owner != Some(group_idx) {
+                            *owner = None;
+                        }
+                    })
+                    .or_insert(Some(group_idx));
+            }
+        }
+    }
+    let mut moved = vec![Vec::new(); groups.len()];
+    for (source_idx, group) in groups.iter_mut().enumerate() {
+        for edges in [
+            &mut group.active_edges,
+            &mut group.feedback_edges,
+            &mut group.pendant_edges,
+            &mut group.ground_shunt_edges,
+        ] {
+            edges.retain(|&edge| {
+                let target = namespace(edge)
+                    .and_then(|prefix| owners.get(prefix).copied().flatten());
+                if let Some(target_idx) = target.filter(|&idx| idx != source_idx) {
+                    moved[target_idx].push(edge);
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+    }
+    for (group, edges) in groups.iter_mut().zip(moved) {
+        group.feedback_edges.extend(edges);
+        group.feedback_edges.sort_unstable();
+        group.feedback_edges.dedup();
+    }
 }
 
 /// Merge purely-linear passive groups (series input resistors) into adjacent

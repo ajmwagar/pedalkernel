@@ -1,7 +1,6 @@
 //! Integration gate for the private 1073 preamp assembly.
 //!
-//! The BA283 block has an independent SPICE golden. The full assembly parity
-//! gate remains ignored until cross-use stage partitioning is corrected.
+//! The BA283 block and full BA284→BA283 assembly have independent SPICE goldens.
 
 use pedalkernel::compiler::{compile_pedal, compile_pedal_with_options, CompileOptions};
 use pedalkernel::dsl::Pin;
@@ -120,7 +119,6 @@ fn ba283_with_output_iron_matches_spice_level() {
 }
 
 #[test]
-#[ignore = "cross-use BA284/BA283 grouping still duplicates feedback edges and loses level"]
 fn assembled_1073_matches_spice_level() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(PRO_PATH);
     if !path.exists() {
@@ -130,12 +128,20 @@ fn assembled_1073_matches_spice_level() {
     let pedal = parse_and_expand_pedal_file(&path).expect("expand 1073 preamp");
     let mut processor = compile_pedal(&pedal, 48_000.0).expect("compile 1073 preamp");
     processor.set_control("Gain", 0.5);
+    let mut first_stage = Vec::with_capacity(52_800);
+    let render_started = std::time::Instant::now();
     let wdf_output: Vec<_> = (0..52_800)
         .map(|i| {
             let x = 0.001 * (std::f64::consts::TAU * 1_000.0 * i as f64 / 48_000.0).sin();
-            processor.process(x)
+            let output = processor.process(x);
+            first_stage.push(processor.node_signals.first().map_or(0.0, |(_, value)| *value));
+            output
         })
         .collect();
+    let render_time = render_started.elapsed();
+    eprintln!("1073 assembly rendered 1.1 s in {:.3} s ({:.2}× realtime)", render_time.as_secs_f64(), 1.1 / render_time.as_secs_f64());
+    let startup_peak = first_stage[..8_192].iter().fold(0.0_f64, |peak, &x| peak.max(x.abs()));
+    assert!(startup_peak < 0.2, "BA284 startup pulse {startup_peak:.6} V reached BA283");
     let wdf_amp = metrics::single_bin_amplitude(&wdf_output[48_000..], 1_000.0, 48_000.0);
     let spice_amp = spice_ac_output(&assembled_spice_deck().expect("stage SPICE decks"));
     eprintln!("1073 assembled WDF={wdf_amp:.9} V SPICE={spice_amp:.9} V");
@@ -143,6 +149,18 @@ fn assembled_1073_matches_spice_level() {
         (0.8..=1.25).contains(&(wdf_amp / spice_amp)),
         "assembled 1073 level ratio {} outside ±2 dB",
         wdf_amp / spice_amp
+    );
+    processor.reset();
+    let after_reset: Vec<_> = (0..4_800)
+        .map(|i| {
+            let x = 0.001 * (std::f64::consts::TAU * 1_000.0 * i as f64 / 48_000.0).sin();
+            processor.process(x)
+        })
+        .collect();
+    let reset_amp = metrics::single_bin_amplitude(&after_reset[2_400..], 1_000.0, 48_000.0);
+    assert!(
+        (0.8..=1.25).contains(&(reset_amp / wdf_amp)),
+        "reset changed assembled level: before={wdf_amp:.9} V after={reset_amp:.9} V"
     );
 }
 
