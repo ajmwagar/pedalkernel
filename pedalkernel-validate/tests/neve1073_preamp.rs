@@ -155,7 +155,12 @@ fn ba284_mic_stage_matches_spice_level() {
     let spice_amp = metrics::single_bin_amplitude(&spice[spice.len() - 2_400..], 1_000.0, 48_000.0);
     eprintln!("BA284 1 kHz amplitude: WDF {wdf_amp:.9} V, SPICE {spice_amp:.9} V");
     assert!(wdf_amp.is_finite() && spice_amp.is_finite());
-    assert!(wdf_amp > 1e-8 && spice_amp > 1e-8);
+    assert!(spice_amp > 1e-8, "ngspice reference produced no AC signal");
+    let relative_level = wdf_amp / spice_amp;
+    assert!(
+        (0.8..=1.25).contains(&relative_level),
+        "BA284 WDF/SPICE 1 kHz level ratio {relative_level:.6} is outside ±2 dB"
+    );
 }
 
 #[test]

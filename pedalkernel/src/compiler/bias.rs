@@ -4158,7 +4158,35 @@ fn bjt_currents_terminal(model: &GummelPoonModel, vbe_term: f64, vbc_term: f64) 
         }
     }
     let vbc_int = vbe_int - vce_int;
-    currents(vbe_int, vbc_int)
+    let (ic, ib) = currents(vbe_int, vbc_int);
+    let ie = ic + ib;
+    let vbe_residual = vbe_int + ib * rb + ie * re - vbe_term;
+    let vce_residual = vce_int + ic * rc + ie * re - vce_term;
+    if vbe_residual.abs() < 1e-6 && vce_residual.abs() < 1e-6 {
+        return (ic, ib);
+    }
+
+    // Picard can oscillate between an enormous forward current and cutoff
+    // when Newton probes an overdriven terminal junction. Returning whichever
+    // endpoint happens to be last fabricates a zero-current root at Vbe >> 1 V.
+    // Bracket the intrinsic junction voltage instead; the series base/emitter
+    // resistance makes terminal Vbe monotone in this forward-active range.
+    let mut lo = -1.0_f64;
+    let mut hi = 1.2_f64;
+    for _ in 0..64 {
+        let mid = 0.5 * (lo + hi);
+        let (ic_mid, ib_mid) = currents(mid, mid - vce_term);
+        let terminal = mid + ib_mid * rb + (ic_mid + ib_mid) * re;
+        if terminal < vbe_term {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let vbe = 0.5 * (lo + hi);
+    let (ic, ib) = currents(vbe, vbe - vce_term);
+    let vce = vce_term - ic * rc - (ic + ib) * re;
+    currents(vbe, vbe - vce)
 }
 
 pub(super) fn solve_bjt_group_dc_qpoint(
@@ -4670,6 +4698,18 @@ mod tests {
     use crate::compiler::spqr_build::compile_via_spqr;
 
     const SR: f64 = 48000.0;
+
+    #[test]
+    fn overdriven_terminal_bjt_does_not_fall_back_to_cutoff() {
+        let model = gummel_poon_model("BC184C");
+        // The BA284 grouped DC Newton solve can probe far above a silicon
+        // junction's intrinsic Vbe. Series resistance must absorb the excess
+        // terminal voltage instead of returning the cutoff Picard endpoint.
+        let (ic, ib) = bjt_currents_terminal(&model, 16.69, 16.69 - 23.96);
+        assert!(ic.is_finite() && ib.is_finite());
+        assert!(ic > 1e-5, "overdriven BJT collapsed to cutoff: Ic={ic}");
+        assert!(ib > 0.0, "overdriven BJT lost base current: Ib={ib}");
+    }
 
     // ── Helper: parse pedal and build graph ──────────────────────────────────
 
