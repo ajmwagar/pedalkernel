@@ -145,6 +145,25 @@ enum Commands {
         test: Option<String>,
     },
 
+    /// Compare a student trace against matching PK and SPICE goldens.
+    Triangulate {
+        #[arg(long)]
+        suite: String,
+        #[arg(long)]
+        test: String,
+        #[arg(long)]
+        signal: String,
+        /// Student's 1D float64 NPY trace for exactly the same stimulus.
+        #[arg(long)]
+        student: PathBuf,
+        /// PK trace from a current live run; defaults to the committed WDF golden.
+        #[arg(long)]
+        pk: Option<PathBuf>,
+        /// Optional fundamental for harmonic metrics.
+        #[arg(long)]
+        fundamental_hz: Option<f64>,
+    },
+
     /// Generate golden references from SPICE simulation
     GenerateSpice {
         /// Test suite to generate
@@ -271,6 +290,9 @@ fn main() -> anyhow::Result<()> {
         }
         Some(Commands::CompareGoldens { suite, test }) => {
             compare_goldens(&cli, suite, test.clone())?;
+        }
+        Some(Commands::Triangulate { suite, test, signal, student, pk, fundamental_hz }) => {
+            triangulate(&cli, suite, test, signal, student, pk.as_deref(), *fundamental_hz)?;
         }
         Some(Commands::GenerateSpice {
             suite,
@@ -636,6 +658,45 @@ fn bootstrap_golden(cli: &Cli, suite: &str) -> anyhow::Result<()> {
     );
     println!("These can be used for regression testing future WDF changes.");
 
+    Ok(())
+}
+
+/// Compare three traces on the same untrimmed sample grid. The gated spectral
+/// metric is diagnostic only: zero can also mean no spectral bins qualified.
+fn triangulate(
+    cli: &Cli,
+    suite: &str,
+    test: &str,
+    signal: &str,
+    student_path: &std::path::Path,
+    pk_override: Option<&std::path::Path>,
+    fundamental_hz: Option<f64>,
+) -> anyhow::Result<()> {
+    use pedalkernel_validate::{npy, triangulate};
+
+    let sample_rate = cli.sample_rate as f64 * cli.oversample as f64;
+    if fundamental_hz.is_some_and(|hz| !hz.is_finite() || hz <= 0.0 || hz >= sample_rate / 2.0) {
+        anyhow::bail!("fundamental must be positive and below Nyquist");
+    }
+    let base = cli.golden.join(suite).join(test);
+    let default_pk_path = base.join("wdf").join(format!("{signal}.npy"));
+    let pk_path = pk_override.unwrap_or(&default_pk_path);
+    let spice_path = base.join(format!("{signal}.npy"));
+    let pk = npy::read_f64(&pk_path)?;
+    let spice = npy::read_f64(&spice_path)?;
+    let student = npy::read_f64(student_path)?;
+    let result = triangulate::compare(&pk, &spice, &student, sample_rate, fundamental_hz)
+        .map_err(anyhow::Error::msg)?;
+    println!("suite={suite} test={test} signal={signal} sample_rate={sample_rate} frames={}", pk.len());
+    println!("pk={}\nspice={}\nstudent={}", pk_path.display(), spice_path.display(), student_path.display());
+    for (pair, metrics) in [
+        ("pk_vs_spice", &result.pk_vs_spice),
+        ("student_vs_pk", &result.student_vs_pk),
+        ("student_vs_spice", &result.student_vs_spice),
+    ] {
+        println!("{pair}\tnrmse_db={:.4}\tpeak_db={:.4}\tspectral_gated_db={:.4}",
+            metrics.normalized_rms_error_db, metrics.peak_error_db, metrics.spectral_error_db);
+    }
     Ok(())
 }
 

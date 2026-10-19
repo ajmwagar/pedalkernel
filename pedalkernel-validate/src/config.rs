@@ -514,6 +514,11 @@ impl TestCase {
         if suite_name == "compressor" {
             return ValidationProfile::KnownGap;
         }
+        if suite_name == "drums" && test_name == "808_kick" {
+            // This reference captures only 100 ms of a behavioral resonator
+            // body; DrummerBoy's pitch/click layers and decay are out of scope.
+            return ValidationProfile::KnownGap;
+        }
         if suite_name == "stress" {
             return ValidationProfile::Smoke;
         }
@@ -2112,7 +2117,8 @@ fn default_suites() -> BTreeMap<String, TestSuite> {
 
                 // Tube Screamer TS-808 core clipper
                 // Op-amp with soft clipping diodes in feedback loop
-                // NOTE: High tolerance until op-amp gain detection is implemented
+                // WDF goldens regenerated 2026-10-19; current shipped and
+                // direct-NR traces match byte-for-byte.
                 tests.insert(
                     "ts808_clipper".to_string(),
                     TestCase {
@@ -2139,15 +2145,13 @@ fn default_suites() -> BTreeMap<String, TestSuite> {
                             },
                         ],
                         pass_criteria: PassCriteria {
-                            // Measured 2026-06-15: clean RMS 8.1dB / Peak 8.7dB,
-                            // clipping RMS 7.6dB / Peak 8.4dB. Large positive error —
-                            // op-amp gain not extracted, TS-808 drives at wrong level.
-                            // ENGINE GAP: honest gate requires negative threshold; fails until
-                            // op-amp gain detection (clipper feedback) is fixed.
-                            normalized_rms_error_db: Some(-3.0),
+                            // Current SPICE error: clean RMS -23.1dB / Peak -17.5dB,
+                            // clipping RMS -18.6dB / Peak -6.0dB. Leave about
+                            // 3dB margin on the limiting RMS and peak signals.
+                            normalized_rms_error_db: Some(-15.0),
                             peak_error_db: Some(-3.0),
-                            // THD: clean 2.12dB, clipping 0.93dB. Gate at 5dB (3dB margin).
-                            thd_error_db: Some(5.0),
+                            // THD: clean 0.26dB, clipping 0.13dB.
+                            thd_error_db: Some(2.0),
                             ..Default::default()
                         },
                         warmup_trim_ms: None,
@@ -3660,13 +3664,13 @@ fn default_suites() -> BTreeMap<String, TestSuite> {
                 // Circuit (private): crates/drummerboy/drummerboy-core/pedals/808_kick.pedal
                 // SPICE model: behavioral state-space equivalent (f0=56 Hz, Q≈30 — TR-808 manual).
                 //
-                // Signal: 2 ms gate trigger → 500 ms decay window.
+                // Current validation signal: 100 ms single-sample impulse.
                 // Label "trigger" matches the existing golden path convention in
                 // drums_spice.rs (golden/drums/808_kick/trigger.npy).
                 //
-                // Known failure: WDF f0 at Nyquist (engine bug, lq6.1 backlog).
-                // Thresholds set loose (20 dB) → KnownGap profile.  The point is
-                // to surface the gap on the dashboard, not to gate CI.
+                // Current 100ms body trace has +2.8dB NRMSE against the
+                // behavioral resonator deck. The reference omits DrummerBoy's
+                // pitch sweep/click and most of the decay.
                 tests.insert(
                     "808_kick".to_string(),
                     TestCase {
@@ -3684,12 +3688,11 @@ fn default_suites() -> BTreeMap<String, TestSuite> {
                         }],
                         metrics: vec![MetricConfig::TimeDomain, MetricConfig::Spectral],
                         pass_criteria: PassCriteria {
-                            // KnownGap: WDF kick is broken (f0 at Nyquist, lq6.1).
-                            // Thresholds loose enough that the test registers but
-                            // reports RED honestly on the accuracy dashboard.
-                            normalized_rms_error_db: Some(20.0),
-                            peak_error_db: Some(20.0),
-                            spectral_error_db: Some(20.0),
+                            // A bounded body-only regression gate; this remains
+                            // a KnownGap until the full voice has a fair reference.
+                            normalized_rms_error_db: Some(6.0),
+                            peak_error_db: Some(6.0),
+                            spectral_error_db: Some(12.0),
                             ..Default::default()
                         },
                         // No warmup trim — the kick is all transient; trimming the
@@ -4507,6 +4510,10 @@ mod tests {
         );
         assert_eq!(
             tc.effective_profile("compressor", "fet_leveler_level_sweep"),
+            ValidationProfile::KnownGap
+        );
+        assert_eq!(
+            tc.effective_profile("drums", "808_kick"),
             ValidationProfile::KnownGap
         );
 
