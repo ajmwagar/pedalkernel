@@ -811,7 +811,19 @@ pedal "Test Pedal" {
         let p = parse_example("tube_screamer.pedal");
         assert_eq!(p.name, "Tube Screamer");
         assert_eq!(p.components.len(), 20);
-        assert_eq!(p.nets.len(), 27);
+        // The three-terminal tone blend added its wiper net in e024ec6.
+        assert_eq!(p.nets.len(), 28);
+        assert!(p.nets.iter().any(|net| {
+            net.from
+                == dsl::Pin::ComponentPin {
+                    component: "Tone".into(),
+                    pin: "w".into(),
+                }
+                && net.to.contains(&dsl::Pin::ComponentPin {
+                    component: "R6".into(),
+                    pin: "a".into(),
+                })
+        }));
         assert_eq!(p.controls.len(), 3);
         let labels: Vec<&str> = p.controls.iter().map(|c| c.label.as_str()).collect();
         assert!(labels.contains(&"Drive"));

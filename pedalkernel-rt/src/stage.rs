@@ -1267,7 +1267,9 @@ impl ResonatorFeedback {
         // Q = Rf / (Rf - R_crit) where R_crit ≈ R1 + R2 + R1*C1/C2.
         // For equal R,C: R_crit = 3*R, so Q = Rf/(Rf - 3*R).
         let r_crit = r1 + r2 + r1 * c1 / c2;
-        // Clamp to avoid division by zero / negative Q when Rf is too small
+        // Behavioral fallback, not a circuit-derived Q: below threshold this
+        // IIR still rings at Q=100 and omits other damping branches. See
+        // pedalkernel-pd15 before using this path as a SPICE fidelity oracle.
         let q = if rf > r_crit * 1.01 {
             rf / (rf - r_crit)
         } else {
@@ -5183,6 +5185,8 @@ impl IirData {
                 * PI
                 * crate::math::sqrt((self.r_series_product * self.c_shunt_product) as crate::Wave)
                     as crate::Wave);
+        // Same behavioral fallback as ResonatorFeedback::new. It preserves
+        // legacy voices but cannot validate below-threshold analog damping.
         let q = if self.r_fb > self.r_crit * 1.01 {
             self.r_fb / (self.r_fb - self.r_crit)
         } else {

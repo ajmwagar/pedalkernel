@@ -44,3 +44,44 @@ the resonator's closed-loop damping and Decay-control transfer, with a
 topology-matched ngspice model or hardware trace before altering the
 production component values. Keep frequency, decay, and amplitude checks
 separate; then re-run the 100 ms and 500 ms goldens and the other drum voices.
+
+## 2026-10-19 source-bound diagnosis
+
+`kick_body_diagnose` can now render the current private `.pedal` source live
+at 384 kHz with the golden's exact one-sample trigger. That replay matches
+the committed PK trace in every reported window. Its approximately 585 ms
+tail is therefore current engine behavior, not a stale cached trace.
+
+The private circuit's detected bridged-T path does not solve its complete
+network. `pedalkernel-rt/src/stage.rs` replaces the network with a cookbook
+bandpass IIR. With the current component values, its calculated critical
+resistance is 1.08 MΩ and feedback resistance is 470 kΩ. Because feedback
+is below the threshold, `IirState::recompute` selects a **fixed Q=100**.
+The Decay shunt is excluded from the IIR poles. This explains both the
+approximately Q=99 measured PK tail and why Decay-position experiments
+changed level without changing the fitted time constant.
+
+A local ngspice transient of the private source's zero-centered linear
+op-amp/R/C topology produced no sustained oscillation after the impulse.
+At an ideal op-amp's virtual inverting node, C1 is shunted to AC ground and
+the node equation gives `Vout = -(R_fb/R1) × Vmid`; the remaining midpoint
+network has only C2 as an active low-frequency state. A 54 Hz two-pole ring
+cannot be inferred from those wired components alone.
+This is an inference about that simplified circuit, not a claim about a
+TR-808 or the separately published Eurorack model. The latter now has a
+different, source-derived feedback buffer and its own topology-matched SPICE
+comparison. The old Q=30 state-space golden is a chosen behavioral target,
+not a topology-matched oracle for the private source.
+
+As a result, lowering the NRMSE by changing R/C values alone would calibrate
+one artificial IIR against another. Leave the production `.pedal`, both
+goldens, and other drum voices unchanged until the private voice can use a
+source-derived topology or an explicitly labeled behavioral resonator with
+a measured damping control. The diagnostic accepts a source path for local
+replay without copying private circuit text into the public repository:
+
+```sh
+cd pedalkernel-validate
+cargo run -p pedalkernel-validate --example kick_body_diagnose -- \
+  ../../pedalkernel-pro/crates/drummerboy/drummerboy-core/pedals/808_kick.pedal
+```
