@@ -4,13 +4,15 @@
 * This is a topology-matched reference for the public Eurorack .pedal model,
 * not a transistor-level TR-808 model or a hardware-fidelity certificate.
 .param POS={{POS}}
+.param TUNE={{TUNE}}
 Vtrig trig 0 PULSE(0 1 10m 1u 1u 1m 1)
 R162 trig neg 100k
 Eamp out 0 0 neg 100000
 C41 neg mid 15n
 C42 mid out 15n
 R166 mid shunt 6.8k
-R165 shunt 0 47k
+* Eurorack Tune adaptation: R165=10k+74k*TUNE; 47k at noon.
+R165 shunt 0 {10000+74000*TUNE}
 R167 neg out 1meg
 R164 out bufneg 47k
 R169 bufneg bufout 47k

@@ -23,6 +23,9 @@
 # RESONATOR (bridged-T in op-amp feedback) — all values [V]:
 #   Series arm:  C41 = C42 = 15 nF (film)
 #   Shunt leg:   R166 = 6.8 kΩ + R165 = 47 kΩ in series (53.8 kΩ total)
+#   This Eurorack adaptation splits R165 into a 10 kΩ fixed resistor and a
+#   74 kΩ Tune rheostat. At Tune=0.5 the series resistance is still 47 kΩ;
+#   the adjustable range is [A], not a claim about the TR-808 hardware.
 #   Bridge:      R167 = 1 MΩ (op-amp inverting input to output)
 #
 # KEY FREQUENCIES — three numbers exist in the literature and they
@@ -130,7 +133,8 @@ synth "Kick 808" {
     C41: cap(15n)        # [V] series arm
     C42: cap(15n)        # [V] series arm
     R166: resistor(6.8k) # [V] shunt leg, midpoint side
-    R165: resistor(47k)  # [V] shunt leg (shorted by Q43 in hardware — omitted)
+    R165_fixed: resistor(10k) # [A] R165 split for module tuning; 47k at noon
+    Tune: pot(74k, b)         # [A] series rheostat, 37k at noon
     R167: resistor(1M)   # [V] bridge, inverting input to output
 
     # === Decay feedback buffer — DAFx-14 Fig. 1 ===
@@ -167,8 +171,9 @@ synth "Kick 808" {
     R162.b -> U1.neg
 
     # Shunt leg — grounded as in DAFx-14 Fig. 1
-    R166.b -> R165.a
-    R165.b -> gnd
+    R166.b -> R165_fixed.a
+    R165_fixed.b -> Tune.a
+    Tune.b -> gnd
 
     # U2 high-shelf feedback buffer returns to the bridged-T midpoint.
     U1.out -> R164.a
@@ -190,5 +195,6 @@ synth "Kick 808" {
   controls {
     Decay.position -> "Decay" [0.0, 1.0] = 0.0
     Tone.position -> "Tone" [0.0, 1.0] = 0.5
+    Tune.position -> "Tune" [0.0, 1.0] = 0.5
   }
 }

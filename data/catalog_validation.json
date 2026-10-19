@@ -9,7 +9,8 @@
         "position": 0.0,
         "spice_hz": 48.0,
         "spice_long_tail_ratio": 0.00026824165523301705,
-        "spice_tail_ratio": 0.004587870152208763
+        "spice_tail_ratio": 0.004587870152208763,
+        "tune": 0.5
       },
       {
         "pk_hz": 48.5,
@@ -18,7 +19,8 @@
         "position": 0.5,
         "spice_hz": 48.5,
         "spice_long_tail_ratio": 0.11151874795612293,
-        "spice_tail_ratio": 0.5209107152354578
+        "spice_tail_ratio": 0.5209107152354578,
+        "tune": 0.5
       },
       {
         "pk_hz": 48.5,
@@ -27,10 +29,33 @@
         "position": 1.0,
         "spice_hz": 48.5,
         "spice_long_tail_ratio": 0.5456390918160269,
-        "spice_tail_ratio": 0.8236205529468437
+        "spice_tail_ratio": 0.8236205529468437,
+        "tune": 0.5
       }
     ],
-    "scope": "Linearized U1/U2 feedback-buffer body: pitch and normalized 110–170 ms and 300–450 ms tails versus 30–70 ms, not complete-device waveform or hardware parity.",
-    "source": "pedalkernel/examples/eurorack/drums/kick_808.pedal"
+    "scope": "Linearized U1/U2 feedback-buffer body and Eurorack Tune adaptation: pitch and normalized 110–170 ms and 300–450 ms tails versus 30–70 ms, not complete-device waveform or hardware parity.",
+    "source": "pedalkernel/examples/eurorack/drums/kick_808.pedal",
+    "tune_rows": [
+      {
+        "pk_hz": 65.5,
+        "pk_long_tail_ratio": 0.13819129310452757,
+        "pk_tail_ratio": 0.6470991544121353,
+        "position": 0.5,
+        "spice_hz": 65.5,
+        "spice_long_tail_ratio": 0.11255329257589203,
+        "spice_tail_ratio": 0.5477724318739666,
+        "tune": 0.15
+      },
+      {
+        "pk_hz": 40.5,
+        "pk_long_tail_ratio": 0.11307111823793149,
+        "pk_tail_ratio": 0.528674122264183,
+        "position": 0.5,
+        "spice_hz": 40.5,
+        "spice_long_tail_ratio": 0.11434462585121322,
+        "spice_tail_ratio": 0.564284477276731,
+        "tune": 0.85
+      }
+    ]
   }
 }

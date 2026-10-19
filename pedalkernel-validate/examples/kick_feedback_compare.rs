@@ -78,10 +78,12 @@ fn frequency(trace: &[(f64, f64)]) -> f64 {
     best.0
 }
 
-fn render_pk(source: &str, position: f64) -> Result<Vec<(f64, f64)>, Box<dyn Error>> {
+fn render_pk(source: &str, position: f64, tune: f64) -> Result<Vec<(f64, f64)>, Box<dyn Error>> {
     let pedal = parse_pedal_file(source)?;
     let mut processor = compile_pedal(&pedal, RATE)?;
     processor.set_control("Tone", 0.5);
+    // The Eurorack Tune adaptation equals the source R165=47k at noon.
+    processor.set_control("Tune", tune);
     processor.set_control("Decay", position);
     let mut trace = Vec::with_capacity((RATE * 0.5) as usize);
     for index in 0..(RATE * 0.5) as usize {
@@ -105,14 +107,20 @@ fn main() -> Result<(), Box<dyn Error>> {
     )?;
     let temp = tempfile::tempdir()?;
     let mut rows = Vec::new();
+    let mut tune_rows = Vec::new();
     println!(
-        "VR6\tPK_hz\tSPICE_hz\tPK_tail_ratio\tSPICE_tail_ratio\tPK_long_tail\tSPICE_long_tail"
+        "VR6\tTune\tPK_hz\tSPICE_hz\tPK_tail_ratio\tSPICE_tail_ratio\tPK_long_tail\tSPICE_long_tail"
     );
-    for position in [0.0, 0.5, 1.0] {
-        let deck_path = temp.path().join(format!("kick-{position:.1}.spice"));
-        let data_path = temp.path().join(format!("kick-{position:.1}.dat"));
+    for (position, tune) in [(0.0, 0.5), (0.5, 0.5), (1.0, 0.5), (0.5, 0.15), (0.5, 0.85)] {
+        let deck_path = temp
+            .path()
+            .join(format!("kick-{position:.2}-{tune:.2}.spice"));
+        let data_path = temp
+            .path()
+            .join(format!("kick-{position:.2}-{tune:.2}.dat"));
         let deck = DECK
             .replace("{{POS}}", &format!("{position:.1}"))
+            .replace("{{TUNE}}", &format!("{tune:.2}"))
             .replace("{{OUTPUT}}", &data_path.display().to_string());
         std::fs::write(&deck_path, deck)?;
         let output = Command::new("ngspice").arg("-b").arg(&deck_path).output()?;
@@ -124,41 +132,52 @@ fn main() -> Result<(), Box<dyn Error>> {
             .into());
         }
         let spice = read_trace(&data_path)?;
-        let pk = render_pk(&source, position)?;
+        let pk = render_pk(&source, position, tune)?;
         let pk_hz = frequency(&pk);
         let spice_hz = frequency(&spice);
         let pk_tail = normalized_tail(&pk);
         let spice_tail = normalized_tail(&spice);
         let pk_long_tail = normalized_long_tail(&pk);
         let spice_long_tail = normalized_long_tail(&spice);
-        println!("{position:.1}\t{pk_hz:.1}\t{spice_hz:.1}\t{pk_tail:.5}\t{spice_tail:.5}\t{pk_long_tail:.5}\t{spice_long_tail:.5}");
+        println!("{position:.1}\t{tune:.2}\t{pk_hz:.1}\t{spice_hz:.1}\t{pk_tail:.5}\t{spice_tail:.5}\t{pk_long_tail:.5}\t{spice_long_tail:.5}");
         if (pk_hz - spice_hz).abs() > 5.0 || !(0.5..=2.0).contains(&(pk_tail / spice_tail)) {
-            return Err(
-                format!("feedback-buffer parity outside scope at VR6={position:.1}").into(),
-            );
+            return Err(format!(
+                "feedback-buffer parity outside scope at VR6={position:.1}, Tune={tune:.2}"
+            )
+            .into());
         }
         // At minimum decay both signals are nearly silent by 300 ms, so a
         // relative long-tail check is only meaningful for ringing settings.
         if position >= 0.5 && !(0.5..=2.0).contains(&(pk_long_tail / spice_long_tail)) {
-            return Err(format!("500 ms decay parity outside scope at VR6={position:.1}").into());
+            return Err(format!(
+                "500 ms decay parity outside scope at VR6={position:.1}, Tune={tune:.2}"
+            )
+            .into());
         }
-        rows.push(serde_json::json!({
+        let row = serde_json::json!({
             "position": position,
+            "tune": tune,
             "pk_hz": pk_hz,
             "spice_hz": spice_hz,
             "pk_tail_ratio": pk_tail,
             "spice_tail_ratio": spice_tail,
             "pk_long_tail_ratio": pk_long_tail,
             "spice_long_tail_ratio": spice_long_tail,
-        }));
+        });
+        if tune == 0.5 {
+            rows.push(row);
+        } else {
+            tune_rows.push(row);
+        }
     }
     if let Some(path) = output_path {
         let report = serde_json::json!({
             "kick_808": {
                 "source": SOURCE_REL,
                 "deck": DECK_REL,
-                "scope": "Linearized U1/U2 feedback-buffer body: pitch and normalized 110–170 ms and 300–450 ms tails versus 30–70 ms, not complete-device waveform or hardware parity.",
+                "scope": "Linearized U1/U2 feedback-buffer body and Eurorack Tune adaptation: pitch and normalized 110–170 ms and 300–450 ms tails versus 30–70 ms, not complete-device waveform or hardware parity.",
                 "rows": rows,
+                "tune_rows": tune_rows,
             }
         });
         std::fs::write(

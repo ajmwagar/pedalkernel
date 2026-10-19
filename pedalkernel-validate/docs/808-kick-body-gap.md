@@ -91,3 +91,30 @@ cd pedalkernel-validate
 cargo run -p pedalkernel-validate --example kick_body_diagnose -- \
   ../../pedalkernel-pro/crates/drummerboy/drummerboy-core/pedals/808_kick.pedal
 ```
+
+## 2026-10-19 selectable circuit voice and Tune check
+
+DrummerBoy now embeds the public U1/U2 source as a separate selectable voice,
+`VOICE_KICK_808_CIRCUIT` (catalog index 20). The legacy kick remains index 0
+and the default. The circuit voice uses a 1 ms trigger and starts at Decay 0.5;
+its normalized 300–450 ms / 30–70 ms tail is 0.116 at Decay 0.5 and 0.597 at
+Decay 1.0. This is close to direct public-source replays of 0.119 and 0.614.
+
+For Eurorack tuning, the public source now splits the documented 47 kΩ R165
+shunt into 10 kΩ fixed plus a 74 kΩ rheostat. At Tune 0.5 the shunt retains
+the original 47 kΩ value. The adjustable range is an adaptation, not a claim
+about the TR-808 hardware. At Decay 0.5, the direct PedalKernel and
+topology-matched ngspice body both measure 65.5 Hz at Tune 0.15 and 40.5 Hz
+at Tune 0.85; normalized 300–450 ms tails are 0.138/0.113 and 0.113/0.114
+(PK/SPICE), respectively. The existing Decay sweep remains unchanged at
+Tune 0.5. DrummerBoy reverses the raw rheostat position so its Tune knob moves
+pitch upward clockwise; its measured body moves from 40.6 to 65.4 Hz over
+the tested 0.15–0.85 knob span.
+
+DrummerBoy Character now drives the circuit's Tone network. The measured
+0–30 ms waveform difference across its range is about 7% relative to the
+open setting; perceptual strength and hardware parity are not established.
+The source still omits Q43's trigger-clocked pitch jump, so DrummerBoy's
+pitch-sweep amount does not create that behavior for the new circuit voice.
+Product default migration remains open in `pedalkernel-pd15` pending wider
+regression and listening qualification.
