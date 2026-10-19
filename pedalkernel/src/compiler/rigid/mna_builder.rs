@@ -491,10 +491,12 @@ pub(super) fn build_mna(
     // Input voltage source at injection node.
     // Prefer graph.in_node if it's in this stage's MNA AND conductively reaches
     // this stage's op-amp (a stage without a nullor passes this unconditionally).
-    // Otherwise fall back to the nearest reachable stage input, the reachable
-    // upstream boundary terminal (rescues a mid-chain active stage whose only
-    // claim to the global `in` is a dead-end island — uberdrive's IC2 tone
-    // stage), the VCVS neg node, then the raw mid-chain input as a last resort
+    // Otherwise prefer the reachable upstream boundary terminal, then the
+    // nearest reachable stage node. A feedback pin can be closer to the global
+    // input than the actual boundary while still being reachable; driving it
+    // bypasses the input network (808 Cowbell's IC2 filter). The boundary
+    // rescue also handles a dead-end global-in island (uberdrive's IC2 tone
+    // stage). Then try the VCVS neg node and raw mid-chain input
     // (order of the last two swapped for multi-nullor groups — see above).
     let nullor_neg_fallback = || {
         graph
@@ -509,12 +511,12 @@ pub(super) fn build_mna(
     };
     let injection_mna = node_to_mna(graph.in_node)
         .filter(|&idx| g_reachable_from_nullor(idx))
+        .or_else(mid_chain_reachable_input)
         .or_else(|| {
             nearest_stage_input_node(&node_set, graph)
                 .and_then(node_to_mna)
                 .filter(|&idx| g_reachable_from_nullor(idx))
         })
-        .or_else(mid_chain_reachable_input)
         .or_else(|| {
             if multi_nullor_group {
                 mid_chain_terminals()
