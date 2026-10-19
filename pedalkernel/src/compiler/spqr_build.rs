@@ -505,9 +505,10 @@ pub fn compile_via_spqr_with_options(
                         }
                         bkm_consumed_comp_ids.extend(consumed);
                     }
-                    // Blockwise stages set their own flow distance (0 = primary
-                    // signal path, processes before output coupling stages).
-                    // Don't override with the feedback group's inflated distance.
+                    // Use the same source-derived group distance as other
+                    // stages. A fixed value places a downstream blockwise
+                    // amplifier ahead of its upstream stage in an assembly.
+                    bkm.signal_flow_distance = $flow_distance;
                     bkm.bypass_serial = $bypass;
                     bkm.init_buffers();
                     stages.push(Stage::Blockwise(bkm));
@@ -666,6 +667,33 @@ pub fn compile_via_spqr_with_options(
             // ── Blockwise check for feedback groups (e.g. ladder with resonance)
             let group_edges = group.all_edges();
             if !options.skip_blockwise {
+                // A grounded output transformer may share the amplifier's
+                // feedback flow group even though its secondary terminates at
+                // the global output. Blockwise only models its active blocks
+                // and coupling edges; leaving this winding in the group makes
+                // it appear claimed while its turns ratio never runs. Split
+                // this terminal transformer into the existing passive MNA
+                // stage after a successful Blockwise build.
+                let trailing_transformer = group_edges.iter().copied().find_map(|eidx| {
+                    let comp = &graph.components[graph.edges[eidx].comp_idx];
+                    comp.kind.transformer_config()?;
+                    let secondary = graph.node_names.get(&format!("{}.c", comp.id))?;
+                    let secondary_return = graph.node_names.get(&format!("{}.d", comp.id))?;
+                    let primary_return = graph.node_names.get(&format!("{}.b", comp.id))?;
+                    (*secondary == graph.out_node
+                        && *secondary_return == graph.gnd_node
+                        && *primary_return == graph.gnd_node)
+                        .then_some(eidx)
+                });
+                let trailing_stage = trailing_transformer.and_then(|eidx| {
+                    build_passive_rtype_stage(
+                        &[eidx],
+                        &graph,
+                        sample_rate,
+                        &bias_node_voltages,
+                    )
+                    .map(|stage| (eidx, stage))
+                });
                 eprintln!(
                     "  [compile] group {gi}: blockwise check ({} edges)...",
                     group_edges.len()
@@ -684,13 +712,40 @@ pub fn compile_via_spqr_with_options(
                     options.coupled_blockwise_newton,
                     &pedal.init_hints,
                 ) {
+                    if let Some(eidx) = trailing_transformer {
+                        if trailing_stage.is_none() {
+                            let id = &graph.components[graph.edges[eidx].comp_idx].id;
+                            return Err(format!(
+                                "Group {gi}: output transformer {id} could not be lowered"
+                            ));
+                        }
+                    }
+                    let block_comp_ids: Vec<String> = group_comp_ids
+                        .iter()
+                        .filter(|id| {
+                            trailing_stage.as_ref().is_none_or(|(eidx, _)| {
+                                **id != graph.components[graph.edges[*eidx].comp_idx].id
+                            })
+                        })
+                        .cloned()
+                        .collect();
                     for built in built_stages {
                         push_stage!(
                             built,
                             group_flow_distances[gi],
                             group_label.clone(),
                             is_bypass,
-                            group_comp_ids.clone()
+                            block_comp_ids.clone()
+                        );
+                    }
+                    if let Some((eidx, stage)) = trailing_stage {
+                        let id = graph.components[graph.edges[eidx].comp_idx].id.clone();
+                        push_stage!(
+                            BuiltStage::Wdf(stage),
+                            group_flow_distances[gi].saturating_add(1),
+                            id.clone(),
+                            false,
+                            vec![id]
                         );
                     }
                     continue;
@@ -4526,27 +4581,51 @@ fn build_passive_rtype_stage(
 ) -> Option<WdfStage> {
     let is_ground = |n: NodeId| n == graph.gnd_node || graph.ac_ground_nodes.contains(&n);
 
+    // A transformer has only a primary edge in CircuitGraph; its secondary
+    // winding is represented by pin nodes and magnetic coupling metadata.
+    // When SPQR isolates that edge, ordinary terminal discovery sees only
+    // the primary and builds a one-port impedance reflector. Include both
+    // windings so this existing MNA lowering can extract the secondary tap.
+    let isolated_transformer = (edge_indices.len() == 1)
+        .then(|| {
+            let edge = &graph.edges[edge_indices[0]];
+            let comp = &graph.components[edge.comp_idx];
+            comp.kind.transformer_config()?;
+            let secondary_pos = *graph.node_names.get(&format!("{}.c", comp.id))?;
+            let secondary_neg = *graph.node_names.get(&format!("{}.d", comp.id))?;
+            Some((edge.node_a, secondary_pos, secondary_neg))
+        })
+        .flatten();
+
     let terminals =
         compute_group_terminals(edge_indices, graph, &vec![graph.in_node, graph.out_node]);
-    let mut output_node = terminals
-        .iter()
-        .copied()
-        .find(|&t| t == graph.out_node)
+    let mut output_node = isolated_transformer
+        .map(|(_, secondary, _)| secondary)
         .or_else(|| {
             terminals
                 .iter()
                 .copied()
-                .find(|&t| !is_ground(t) && t != graph.in_node)
+                .find(|&t| t == graph.out_node)
+                .or_else(|| {
+                    terminals
+                        .iter()
+                        .copied()
+                        .find(|&t| !is_ground(t) && t != graph.in_node)
+                })
         })?;
-    let mut input_node = terminals
-        .iter()
-        .copied()
-        .find(|&t| t == graph.in_node)
+    let mut input_node = isolated_transformer
+        .map(|(primary, _, _)| primary)
         .or_else(|| {
             terminals
                 .iter()
                 .copied()
-                .find(|&t| !is_ground(t) && t != output_node)
+                .find(|&t| t == graph.in_node)
+                .or_else(|| {
+                    terminals
+                        .iter()
+                        .copied()
+                        .find(|&t| !is_ground(t) && t != output_node)
+                })
         })?;
     // Interior groups (neither terminal is the global in/out) picked their
     // input/output above by terminal ITERATION order — i.e. by NodeId —
@@ -4559,7 +4638,10 @@ fn build_passive_rtype_stage(
     // from `in`: the upstream terminal drives, the downstream one extracts.
     // Swap only on PROVEN inversion (both distances known and ordered) so
     // unreachable/tied terminals keep the legacy order.
-    if output_node != graph.out_node && input_node != graph.in_node {
+    if isolated_transformer.is_none()
+        && output_node != graph.out_node
+        && input_node != graph.in_node
+    {
         let d_in = super::signal_flow::bfs_distances_from_in_node(graph);
         if let (Some(&d_input), Some(&d_output)) = (d_in.get(&input_node), d_in.get(&output_node)) {
             if d_output < d_input {
@@ -4576,6 +4658,13 @@ fn build_passive_rtype_stage(
         })
         .filter(|&n| !is_ground(n))
         .collect();
+    if let Some((_, secondary_pos, secondary_neg)) = isolated_transformer {
+        nodes.extend(
+            [secondary_pos, secondary_neg]
+                .into_iter()
+                .filter(|&n| !is_ground(n)),
+        );
+    }
     nodes.sort_unstable();
     nodes.dedup();
 

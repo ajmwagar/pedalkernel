@@ -974,6 +974,45 @@ fn model_backed_transformer_compiles_and_steps_down() {
 }
 
 #[test]
+fn isolated_transformer_publishes_secondary_turns_ratio() {
+    use crate::PedalProcessor;
+
+    let source = r#"
+        pedal "isolated transformer" { supply 9V
+            components { T1: transformer(1:2, JT11P1) }
+            nets {
+                in -> T1.a
+                T1.b -> gnd
+                T1.c -> out
+                T1.d -> gnd
+            }
+            controls {}
+        }"#;
+    let amplitude = |text: &str| {
+        let pedal = crate::dsl::parse_pedal_file(text).expect("parse transformer");
+        let mut compiled = super::spqr_build::compile_via_spqr(&pedal, 48_000.0)
+            .expect("compile isolated transformer");
+        let mut output = Vec::with_capacity(4_800);
+        for i in 0..4_800 {
+            let input = 0.001 * (std::f64::consts::TAU * 1_000.0 * i as f64 / 48_000.0).sin();
+            output.push(compiled.process(input));
+        }
+        let settled = &output[2_400..];
+        (settled.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+            - settled.iter().copied().fold(f64::INFINITY, f64::min))
+            * 0.5
+    };
+
+    let two = amplitude(source);
+    let eight = amplitude(&source.replace("transformer(1:2", "transformer(1:8"));
+    assert!(two > 0.0018, "1:2 secondary level {two}");
+    assert!(
+        (3.8..=4.2).contains(&(eight / two)),
+        "isolated secondary level did not follow turns ratio: {two} vs {eight}"
+    );
+}
+
+#[test]
 fn ja_model_backed_transformer_compiles_and_stays_finite() {
     use crate::PedalProcessor;
 

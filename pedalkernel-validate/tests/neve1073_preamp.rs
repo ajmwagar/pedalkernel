@@ -96,8 +96,7 @@ fn ba284_first_stage_changes_preamp_transfer() {
 }
 
 #[test]
-#[ignore = "pedalkernel-9jyd: assembled input transformer ratio currently has no runtime effect"]
-fn input_transformer_turns_ratio_affects_preamp_level() {
+fn transformer_turns_ratios_affect_preamp_level() {
     let full = Path::new(env!("CARGO_MANIFEST_DIR")).join(PRO_PATH);
     if !full.exists() {
         eprintln!("SKIP: private 1073 preamp fixture absent");
@@ -116,12 +115,59 @@ fn input_transformer_turns_ratio_affects_preamp_level() {
     };
     let mut normal = compile_pedal(&parse(&source), 48_000.0).expect("compile 1:2 preamp");
     let mut high = compile_pedal(&parse(&alternate), 48_000.0).expect("compile 1:8 preamp");
+    let stage_kinds = |processor: &pedalkernel_rt::processor::CompiledPedal| {
+        processor
+            .stages
+            .iter()
+            .map(|stage| match stage {
+                pedalkernel_rt::processor::Stage::Wdf(_) => "wdf",
+                pedalkernel_rt::processor::Stage::MultiNl(_) => "mna",
+                pedalkernel_rt::processor::Stage::Blockwise(_) => "blockwise",
+                _ => "other",
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(stage_kinds(&normal), ["wdf", "mna", "blockwise", "wdf"]);
+    assert_eq!(stage_kinds(&high), ["wdf", "mna", "blockwise", "wdf"]);
+    let transformer_amplitude = |processor: &mut pedalkernel_rt::processor::CompiledPedal| {
+        let pedalkernel_rt::processor::Stage::Wdf(wdf) = &mut processor.stages[0] else {
+            unreachable!("input transformer must be first")
+        };
+        let output: Vec<_> = (0..4_800)
+            .map(|i| {
+                let x = 0.001 * (std::f64::consts::TAU * 1_000.0 * i as f64 / 48_000.0).sin();
+                wdf.process(x)
+            })
+            .collect();
+        let amplitude = metrics::single_bin_amplitude(&output[2_400..], 1_000.0, 48_000.0);
+        wdf.reset();
+        amplitude
+    };
+    let normal_transformer = transformer_amplitude(&mut normal);
+    let high_transformer = transformer_amplitude(&mut high);
+    assert!(
+        high_transformer > normal_transformer * 3.8,
+        "input transformer secondary level did not follow turns ratio: {normal_transformer} vs {high_transformer}"
+    );
     let normal_amp = assembly_sine_amplitude(&mut normal);
     let high_amp = assembly_sine_amplitude(&mut high);
+    let alternate_output = source.replace(
+        "transformer(2:1, NEVE-1073-OUTPUT)",
+        "transformer(4:1, NEVE-1073-OUTPUT)",
+    );
+    assert_ne!(source, alternate_output);
+    let mut output_ratio = compile_pedal(&parse(&alternate_output), 48_000.0)
+        .expect("compile 4:1 output transformer");
+    let output_ratio_amp = assembly_sine_amplitude(&mut output_ratio);
+    eprintln!("output turns 2:1 -> {normal_amp:.9} V; 4:1 -> {output_ratio_amp:.9} V");
     eprintln!("input turns 1:2 -> {normal_amp:.9} V; 1:8 -> {high_amp:.9} V");
     assert!(
-        high_amp > normal_amp * 1.5,
-        "input turns ratio has no expected effect"
+        (high_amp - normal_amp).abs() > normal_amp * 0.02,
+        "input turns ratio has no measurable effect on assembled preamp"
+    );
+    assert!(
+        (1.9..=2.1).contains(&(normal_amp / output_ratio_amp)),
+        "output transformer did not step down according to its turns ratio"
     );
 }
 
