@@ -6,7 +6,9 @@
 //! Smoothing spreads parameter changes over ~32 samples to avoid zipper
 //! noise and CPU spikes from recomputation.
 
-use super::compiled::{CompiledPedal, ControlBinding, ControlTarget, PotHalf, StageBinding};
+use super::compiled::{CompiledPedal, ControlBinding, ControlTarget, PotHalf, Stage, StageBinding};
+use super::graph::CircuitGraph;
+use super::stage::RootKind;
 use crate::dsl::{PedalDef, PotTaper};
 use std::collections::BTreeMap;
 
@@ -16,7 +18,7 @@ use std::collections::BTreeMap;
 /// that pot and creates a binding. The stage handles recomputation
 /// internally — WDF trees recompute impedances, OpAmpRoot recalcs
 /// gain, IIR recalcs coefficients.
-pub(super) fn bind_controls(pedal: &PedalDef, compiled: &mut CompiledPedal) {
+pub(super) fn bind_controls(pedal: &PedalDef, graph: &CircuitGraph, compiled: &mut CompiledPedal) {
     for ctrl in &pedal.controls {
         compiled
             .controls
@@ -60,6 +62,22 @@ pub(super) fn bind_controls(pedal: &PedalDef, compiled: &mut CompiledPedal) {
         // output probe already sees the wiper node).
         if pot_wiper_connects_directly_to_out(pedal, &ctrl.component_id) {
             continue;
+        }
+        // A PassiveRType stage that owns both this pot and the global output
+        // solves the wiper-to-output network inside its MNA. Applying a
+        // post-stage divider would count the pot a second time (the isolated
+        // Cowbell LEVEL chain measured exactly half its SPICE output).
+        if let Some(Stage::Wdf(wdf)) = compiled.stages.get(*stage_idx) {
+            if let RootKind::PassiveRType {
+                extraction_output_pos: Some(output_pos),
+                mna_node_map,
+                ..
+            } = &wdf.root
+            {
+                if mna_node_map.get(*output_pos) == Some(&graph.out_node) {
+                    continue;
+                }
+            }
         }
         let default = pedal
             .controls

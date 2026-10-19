@@ -409,7 +409,7 @@ impl Component for Potentiometer {
     fn pin_config(&self) -> PinConfig {
         PinConfig {
             valid_pins: &["a", "b", "w", "wiper", "position"],
-            aliases: &[],
+            aliases: &[("w", "wiper")],
         }
     }
 

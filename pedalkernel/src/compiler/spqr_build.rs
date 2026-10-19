@@ -225,7 +225,7 @@ pub fn compile_via_spqr_with_options(
             initialized: false,
         };
         compiled.set_supply_voltage(supply_voltage as crate::Wave);
-        super::spqr_control::bind_controls(pedal, &mut compiled);
+        super::spqr_control::bind_controls(pedal, &graph, &mut compiled);
         super::dsp_block::bind_runtime_all(pedal, &mut compiled, sample_rate)?;
         return Ok(compiled);
     }
@@ -316,7 +316,7 @@ pub fn compile_via_spqr_with_options(
             initialized: false,
         };
         compiled.set_supply_voltage(supply_voltage as crate::Wave);
-        super::spqr_control::bind_controls(pedal, &mut compiled);
+        super::spqr_control::bind_controls(pedal, &graph, &mut compiled);
         super::dsp_block::bind_runtime_all(pedal, &mut compiled, sample_rate)?;
         return Ok(compiled);
     }
@@ -3222,7 +3222,7 @@ pub fn compile_via_spqr_with_options(
     }
 
     // Bind pot controls to their stages (WDF, IIR, MultiNl).
-    super::spqr_control::bind_controls(pedal, &mut compiled);
+    super::spqr_control::bind_controls(pedal, &graph, &mut compiled);
 
     // Lower + bind every registered DSP block's runtime instances (BBD
     // clock/feedback/mix pots and clock LFOs; VCA gain + envelope-follower CV
