@@ -36,15 +36,13 @@
 #   wide enough to cover the documented conflict, and prints the exact
 #   measured value as audit evidence.
 #
-# DECAY — feedback network, values [V] (R164 = 47 kΩ, VR6 = 500 kΩ linear):
-#   In the hardware the bottom of the bridged-T shunt leg (R165) returns
-#   not to ground but to a scaled, buffered copy of the op-amp output:
-#   VR6 divides the output, a buffer drives the leg through R164. More
-#   feedback → higher closed-loop Q → longer decay (hardware range
-#   ≈ 50-800 ms). NOT MODELED — see SIMPLIFICATIONS 3 for the measured
-#   evidence that every wiring of this regeneration path breaks the
-#   current engine. The shunt leg returns to ground here, which is the
-#   hardware's MINIMUM-decay setting.
+# DECAY — DAFx-14 Fig. 1 feedback buffer, values [V]:
+#   U1.out -> R164(47k) -> U2.neg. R169(47k) returns U2.out to U2.neg;
+#   VR6(500k) in series with C43(3.3u) is parallel to R169. U2.out feeds
+#   the bridged-T midpoint through R170(470k). VR6 changes the buffer's
+#   high-shelf response and hence resonator damping. The shunt leg stays
+#   grounded through R165. The earlier shunt-leg-return interpretation was
+#   incorrect; see SIMPLIFICATIONS 3 for the corrected circuit boundary.
 #
 # PULSE SHAPER — topology [V], values [A]:
 #   The trigger is differentiated by a first-order RC network and the
@@ -90,22 +88,11 @@
 #      is still ringing interact with the feedback/pitch-jump path to bend
 #      the pitch downward ("sigh"). Same trigger-clocked switching gap as
 #      (1). HARDWARE-FIDELITY GAP.
-#   3. NO DECAY CONTROL — the VR6/R164 regeneration network is omitted
-#      and the shunt leg is grounded (= hardware minimum decay).
-#      ENGINE LIMITATION, measured 2026-06-12 (48 kHz, 1 ms unit trigger):
-#        leg → gnd:                       rings, 45 Hz-band peak 1.85e-3
-#        leg → R164(47k) → VR6 wiper divider across U1.out (passive
-#          hardware topology):            ring KILLED (peak bin mag
-#          7.6e-4, spectrum monotonic = pulse tail only), and the pot is
-#          INERT — outputs at positions 0.0-1.0 are bit-identical (known
-#          engine TODO: IIR recomputation on pot change, see the ignored
-#          tests in tests/kick_808_wav.rs)
-#        leg → R164(47k) → U1.out (fixed, no pot):  ring KILLED (same)
-#        leg → R164 ← U2 unity buffer ← VR6 divider (full hardware
-#          topology incl. buffer):        TOTAL SILENCE (peak 0.0)
-#      Until the engine models op-amp-output return paths, the decay is
-#      fixed at the shortest hardware setting (measured -40 dB ring time
-#      printed by tests/eurorack_examples.rs).
+#   3. FEEDBACK BUFFER IS LINEARIZED. U2 and its R/C network now compile
+#      with U1 into one state-space stage, so VR6 changes the ring. The
+#      op-amp saturation and precise component/revision tolerances are not
+#      qualified against a physical TR-808; the 2026-06-12 experiment that
+#      returned the shunt leg to a divider tested the wrong topology.
 #   4. Pulse shaper values are approximate (see above) — the real
 #      R162/R163/C40 values were not verified.
 #   5. No accent/level circuitry — accent is just trigger amplitude.
@@ -118,9 +105,9 @@
 #      generator at HEAD: all 9 voices measure 0 Hz). Injecting at the
 #      inverting input instead excites the same closed-loop poles
 #      (resonant frequency and decay are pole properties; only the
-#      transfer-function zeros differ). As shipped, this file measures a
-#      44.5 Hz dominant resonance and a 65.9 ms -40 dB ring — the voice
-#      is correct, but the attack transient shape differs from hardware.
+#      transfer-function zeros differ). At the default Decay setting,
+#      this model measures about 47 Hz and a 76 ms -40 dB ring. The
+#      attack transient shape still differs from hardware.
 
 synth "Kick 808" {
   supplies {
@@ -146,9 +133,13 @@ synth "Kick 808" {
     R165: resistor(47k)  # [V] shunt leg (shorted by Q43 in hardware — omitted)
     R167: resistor(1M)   # [V] bridge, inverting input to output
 
-    # === Decay feedback — OMITTED (engine gap, SIMPLIFICATIONS 3) ===
-    # Hardware: VR6 500 kΩ linear divider across the op-amp output [V],
-    # buffered, driving the shunt-leg bottom through R164 47 kΩ [V].
+    # === Decay feedback buffer — DAFx-14 Fig. 1 ===
+    U2: opamp(jrc4558)
+    R164: resistor(47k)
+    R169: resistor(47k)
+    R170: resistor(470k)
+    C43: cap(3.3u)
+    Decay: pot(500k, b)
 
     # === Tone (passive RC lowpass) ===
     Tone: pot(10k, c)    # [V] VR5, 10 kΩ reverse-log, series rheostat
@@ -175,10 +166,19 @@ synth "Kick 808" {
     # midpoint (see SIMPLIFICATIONS 7)
     R162.b -> U1.neg
 
-    # Shunt leg — grounded (hardware: returns to the VR6/R164 decay
-    # regeneration tap; see SIMPLIFICATIONS 3)
+    # Shunt leg — grounded as in DAFx-14 Fig. 1
     R166.b -> R165.a
     R165.b -> gnd
+
+    # U2 high-shelf feedback buffer returns to the bridged-T midpoint.
+    U1.out -> R164.a
+    R164.b -> U2.neg, R169.a, Decay.a
+    U2.pos -> gnd
+    R169.b -> U2.out
+    Decay.b -> C43.a
+    C43.b -> U2.out
+    U2.out -> R170.a
+    R170.b -> C41.b
 
     # Tone lowpass and output
     U1.out -> Tone.a
@@ -188,8 +188,7 @@ synth "Kick 808" {
   }
 
   controls {
-    # No Decay control — see SIMPLIFICATIONS 3 (engine cannot model the
-    # VR6/R164 regeneration path; decay is fixed at hardware minimum).
+    Decay.position -> "Decay" [0.0, 1.0] = 0.0
     Tone.position -> "Tone" [0.0, 1.0] = 0.5
   }
 }

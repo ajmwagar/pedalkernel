@@ -10,6 +10,13 @@
     "input_label": "Trigger input",
     "dry": "/audio/catalog/kick_808_dry.wav",
     "wet": "/audio/catalog/kick_808_wet.wav",
-    "description": "Four 1 ms normalized triggers, 48 kHz mono, default controls. The PedalKernel output is peak-matched for listening. This simplified Eurorack voice has fixed minimum decay and known pitch/decay gaps versus its SPICE reference; it is not a hardware recording."
+    "description": "Four 1 ms normalized triggers, 48 kHz mono. Short example: VR6 Decay=0.0, Tone=0.5; output peak-matched for listening. The source-derived feedback buffer works, but this is a linearized Eurorack model, not a TR-808 recording.",
+    "alternates": [
+      {
+        "label": "Long decay · VR6=0.5",
+        "wet": "/audio/catalog/kick_808_long_wet.wav",
+        "description": "Same four triggers and Tone=0.5; only VR6 Decay changes. Both outputs are separately peak-matched for listening."
+      }
+    ]
   }
 }

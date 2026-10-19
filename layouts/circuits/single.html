@@ -8,6 +8,7 @@
 {{ $schematic := printf "static/schematics/%s/%s.svg" $kind $stem }}
 {{ $slug := index (split $stem "/") (sub (len (split $stem "/")) 1) }}
 {{ $sample := index site.Data.catalog_samples $slug }}
+{{ $qualification := index site.Data.catalog_validation $slug }}
 {{ $hardware := index site.Data.catalog_hardware $slug }}
 {{ $results := partial "catalog/fixture-results.html" $rel }}
 {{ if not (fileExists $readableSource) }}{{ errorf "catalog source disappeared: %s" $readableSource }}{{ end }}
@@ -74,6 +75,13 @@
         {{ end }}
         </tbody></table>
       {{ else }}<p>No signal for this fixture is scored in the published report.</p>{{ end }}
+    {{ else if $qualification }}
+      {{ if ne $qualification.source $source }}{{ errorf "catalog validation source mismatch for %s" $source }}{{ end }}
+      {{ if not (fileExists $qualification.deck) }}{{ errorf "missing catalog validation deck: %s" $qualification.deck }}{{ end }}
+      <p>{{ $qualification.scope }} <a href="https://github.com/ajmwagar/pedalkernel/blob/main/{{ $qualification.deck }}">View ngspice deck →</a></p>
+      <table class="catalog-results"><thead><tr><th>VR6</th><th>PK Hz</th><th>SPICE Hz</th><th>PK tail</th><th>SPICE tail</th></tr></thead><tbody>
+      {{ range $qualification.rows }}<tr><td>{{ printf "%.1f" .position }}</td><td>{{ printf "%.1f" .pk_hz }}</td><td>{{ printf "%.1f" .spice_hz }}</td><td>{{ printf "%.3f" .pk_tail_ratio }}</td><td>{{ printf "%.3f" .spice_tail_ratio }}</td></tr>{{ end }}
+      </tbody></table>
     {{ else }}
       <p>No complete-model SPICE qualification is published for this `.pedal` example.</p>
     {{ end }}
@@ -86,6 +94,10 @@
       {{ if not (fileExists (printf "static%s" $sample.wet)) }}{{ errorf "missing catalog PK audio: %s" $sample.wet }}{{ end }}
       <p>{{ $sample.description }}</p>
       <div class="catalog-audio-pair"><label>{{ default "Dry input" $sample.input_label }}<audio controls preload="none" src="{{ $sample.dry | relURL }}"></audio></label><label>PedalKernel output<audio controls preload="none" src="{{ $sample.wet | relURL }}"></audio></label></div>
+      {{ range $sample.alternates }}
+        {{ if not (fileExists (printf "static%s" .wet)) }}{{ errorf "missing alternate catalog audio: %s" .wet }}{{ end }}
+        <div class="catalog-audio-alternate"><label>{{ .label }}<audio controls preload="none" src="{{ .wet | relURL }}"></audio></label><p>{{ .description }}</p></div>
+      {{ end }}
     {{ else }}
       <p>No verified, publishable listening sample is linked to this entry yet.</p>
     {{ end }}

@@ -50,6 +50,8 @@
 .catalog-audio-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1rem; }
 .catalog-audio-pair label { font-size: .85rem; }
 .catalog-audio-pair audio { display: block; width: 100%; margin-top: .4rem; }
+.catalog-audio-alternate { margin-top: .6rem; }
+.catalog-audio-alternate audio { display: block; width: min(100%, 340px); margin-top: .35rem; }
 .catalog-results { width: 100%; border-collapse: collapse; font-size: .85rem; }
 .catalog-results th, .catalog-results td { padding: .45rem .6rem; border-bottom: 1px solid var(--border); text-align: left; }
 .catalog-hardware-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(190px, .55fr); gap: .8rem; align-items: start; }

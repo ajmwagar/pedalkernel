@@ -1,0 +1,31 @@
+* Kick 808 feedback-buffer qualification, adapted from DAFx-14 Fig. 1.
+* Scope: linearized U1/U2 bridged-T body and VR6 high-shelf feedback network.
+* Omitted: trigger shaper, Q43 attack switch, tone/output, op-amp saturation.
+* This is a topology-matched reference for the public Eurorack .pedal model,
+* not a transistor-level TR-808 model or a hardware-fidelity certificate.
+.param POS={{POS}}
+Vtrig trig 0 PULSE(0 1 10m 1u 1u 1m 1)
+R162 trig neg 100k
+Eamp out 0 0 neg 100000
+C41 neg mid 15n
+C42 mid out 15n
+R166 mid shunt 6.8k
+R165 shunt 0 47k
+R167 neg out 1meg
+R164 out bufneg 47k
+R169 bufneg bufout 47k
+Rdec bufneg capnode {max(1,POS*500k)}
+C43 capnode bufout 3.3u
+Ebuf bufout 0 0 bufneg 100000
+R170 bufout mid 470k
+Rload out 0 100k
+.tran 5u 500m
+.control
+run
+set wr_singlescale
+set wr_vecnames
+set wr_ascii
+wrdata {{OUTPUT}} v(out)
+quit
+.endc
+.end

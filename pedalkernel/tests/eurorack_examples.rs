@@ -91,22 +91,12 @@ fn kick_808_resonance_and_decay() {
          (documented values: 45.7 / 49.4 / 56 Hz)"
     );
 
-    // --- Decay: -40 dB ring time (audit data) ---
-    // ENGINE GAP, no assert on pot movement: the hardware Decay control
-    // (VR6 500k + R164 47k regeneration into the bridged-T shunt leg) is
-    // inexpressible — every wiring of the op-amp-output return path kills
-    // the resonance (45 Hz-band peak falls 1.85e-3 -> 7.6e-4 with a
-    // monotonic pulse-tail spectrum) or silences the circuit entirely
-    // (0.0 peak with the hardware's buffered topology), and pot position
-    // is inert on IIR stages anyway (outputs at positions 0.0-1.0 are
-    // bit-identical; known TODO "IIR recomputation on pot change", see
-    // the ignored tests in kick_808_wav.rs). kick_808.pedal therefore
-    // grounds the shunt leg = hardware MINIMUM decay (~50 ms), and the
-    // fixed ring time is asserted in a generous band around it.
+    // --- Default minimum-decay setting: -40 dB ring time ---
+    // The U2 feedback buffer is now present; default Decay=0 retains a
+    // short ring. The sweep below separately checks live control behavior.
     let t40 = decay_40db_seconds(&output, trig_at, SAMPLE_RATE);
     eprintln!(
-        "kick 808: fixed -40 dB ring time {:.1} ms (hardware Decay range 50-800 ms; \
-         engine cannot express the VR6 regeneration — see kick_808.pedal SIMPLIFICATIONS 3)",
+        "kick 808: minimum-decay -40 dB ring time {:.1} ms",
         t40 * 1e3
     );
     assert!(
@@ -132,6 +122,55 @@ fn kick_808_resonance_and_decay() {
     assert!(
         tone_delta_db > 3.0,
         "Tone pot should roll off >3 dB of 3 kHz click content (got {tone_delta_db:.1} dB)"
+    );
+}
+
+#[test]
+fn kick_808_decay_buffer_sweep_changes_ring_at_stable_pitch() {
+    let src = example_pedal_source("kick_808.pedal");
+    let (input, trig_at) = trigger_pulse(0.95, SAMPLE_RATE);
+    let mut ring_times = Vec::new();
+    let mut frequencies = Vec::new();
+
+    for position in [0.0, 0.5, 1.0] {
+        let output = compile_and_process(
+            &src,
+            &input,
+            SAMPLE_RATE,
+            &[("Tone", 0.5), ("Decay", position)],
+        );
+        assert_healthy(&output, "Kick 808 decay buffer sweep", 50.0);
+        let skip = trig_at + (0.010 * SAMPLE_RATE) as usize;
+        let (frequency, _) = goertzel_peak(&output[skip..], SAMPLE_RATE, 30.0, 80.0, 0.5);
+        let ring_time = decay_40db_seconds(&output, trig_at, SAMPLE_RATE);
+        eprintln!(
+            "VR6 Decay={position:.1}: resonance={frequency:.1} Hz, -40 dB ring={:.1} ms",
+            ring_time * 1e3
+        );
+        ring_times.push(ring_time);
+        frequencies.push(frequency);
+    }
+
+    assert!(
+        ring_times[1] > ring_times[0] * 2.0,
+        "mid setting must extend the ring: {ring_times:?}"
+    );
+    assert!(
+        ring_times[2] > ring_times[1] * 1.2,
+        "full setting must extend the ring: {ring_times:?}"
+    );
+    assert!(
+        frequencies.iter().all(|f| (40.0..=60.0).contains(f)),
+        "resonance left documented range: {frequencies:?}"
+    );
+    let pitch_spread = frequencies
+        .iter()
+        .copied()
+        .fold(f64::NEG_INFINITY, f64::max)
+        - frequencies.iter().copied().fold(f64::INFINITY, f64::min);
+    assert!(
+        pitch_spread <= 5.0,
+        "VR6 shifted pitch too much: {frequencies:?}"
     );
 }
 

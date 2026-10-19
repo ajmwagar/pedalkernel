@@ -6,6 +6,7 @@
 //! cargo run -p pedalkernel --example catalog_sample -- \
 //!   pedalkernel/examples/eurorack/drums/kick_808.pedal \
 //!   static/audio/catalog/kick_808 kick-trigger
+//! Add `Decay=0.5` as a fourth argument to render the long-decay variant.
 
 use hound::{SampleFormat, WavSpec, WavWriter};
 use pedalkernel::compiler::compile_pedal;
@@ -80,14 +81,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let source_path = args.next().ok_or("expected .pedal path")?;
     let output_stem = args.next().ok_or("expected output stem")?;
     let stimulus_kind = args.next().unwrap_or_else(|| "pluck".to_owned());
+    let control_override = args.next();
     if args.next().is_some() {
-        return Err("expected .pedal path, output stem, and optional stimulus kind".into());
+        return Err("expected .pedal path, output stem, optional stimulus kind and LABEL=POSITION".into());
     }
     let source = std::fs::read_to_string(&source_path)?;
     let pedal = parse_pedal_file(&source)?;
     let mut processor = compile_pedal(&pedal, RATE as f64)?;
     for control in &pedal.controls {
         processor.set_control(&control.label, control.default);
+    }
+    if let Some(override_arg) = control_override {
+        let (label, value) = override_arg
+            .split_once('=')
+            .ok_or("control override must be LABEL=POSITION")?;
+        let position: f64 = value.parse()?;
+        if !position.is_finite()
+            || !(0.0..=1.0).contains(&position)
+            || !pedal.controls.iter().any(|control| control.label == label)
+        {
+            return Err(format!("invalid control override: {override_arg}").into());
+        }
+        processor.set_control(label, position);
     }
     let dry = match stimulus_kind.as_str() {
         "pluck" => pluck_stimulus(),
@@ -102,6 +117,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let wet_ac: Vec<f64> = wet.iter().map(|sample| sample - wet_mean).collect();
     let dry_peak = dry.iter().map(|s| s.abs()).fold(0.0, f64::max);
     let wet_peak = wet_ac.iter().map(|s| s.abs()).fold(0.0, f64::max);
+    if stimulus_kind == "kick-trigger" {
+        let rms = |from_ms: usize, to_ms: usize| {
+            let from = (100 + from_ms) * RATE as usize / 1_000;
+            let to = (100 + to_ms) * RATE as usize / 1_000;
+            let window = &wet_ac[from..to];
+            (window.iter().map(|s| s * s).sum::<f64>() / window.len() as f64).sqrt()
+        };
+        eprintln!(
+            "first hit RMS 20-60ms={:.6}, 100-160ms={:.6}",
+            rms(20, 60),
+            rms(100, 160)
+        );
+    }
     if dry_peak < 1e-5 || wet_peak < 1e-5 {
         return Err(format!("silent render: dry={dry_peak}, wet={wet_peak}").into());
     }
