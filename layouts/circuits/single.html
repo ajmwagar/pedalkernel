@@ -22,19 +22,30 @@
 
   <section id="catalog-models" class="catalog-section">
     <h2>Public models <span>{{ len $examples }}</span></h2>
-    <p class="catalog-section-note">PK source means a DSL model exists; runnability and fidelity vary by circuit. All entries below currently lack a published full-circuit SPICE gate, qualified neural student, and listening sample.</p>
+    <p class="catalog-section-note">PK source means a DSL model exists; runnability and fidelity vary by circuit. Published audio is a synthetic listening demo, not a hardware-fidelity check. No model below has a qualified full-circuit SPICE or neural pass.</p>
     <div class="catalog-grid">
       {{ range $examples }}
         {{ $path := . }}
         {{ $rel := strings.TrimPrefix "pedalkernel/examples/" $path }}
         {{ $parts := split $rel "/" }}
         {{ $family := index $parts 0 }}
-        {{ $name := replaceRE "\\.pedal$" "" (index $parts (sub (len $parts) 1)) | humanize }}
+        {{ $slug := replaceRE "\\.pedal$" "" (index $parts (sub (len $parts) 1)) }}
+        {{ $name := $slug | humanize }}
+        {{ $sample := index site.Data.catalog_samples $slug }}
         <article class="catalog-card" data-search="{{ lower (printf "%s %s %s" $name $family $rel) }}">
           <div class="catalog-card-top"><span class="catalog-family">{{ $family }}</span><span class="catalog-status catalog-source">PK model</span></div>
           <h3>{{ $name }}</h3>
           <code>{{ $rel }}</code>
-          <p class="catalog-card-meta">SPICE: full circuit unverified<br>Neural: no qualified student<br>Audio: no published sample</p>
+          <p class="catalog-card-meta">SPICE: full circuit unverified<br>Neural: no qualified student<br>Audio: {{ if $sample }}synthetic A/B demo{{ else }}no published sample{{ end }}</p>
+          {{ with $sample }}
+            {{ if ne .source $path }}{{ errorf "catalog audio source mismatch for %s" $path }}{{ end }}
+            {{ if not (fileExists (printf "static%s" .dry)) }}{{ errorf "missing catalog dry audio: %s" .dry }}{{ end }}
+            {{ if not (fileExists (printf "static%s" .wet)) }}{{ errorf "missing catalog PK audio: %s" .wet }}{{ end }}
+            <div class="catalog-audio"><p>{{ .description }}</p>
+              <label>Dry <audio controls preload="none" src="{{ .dry | relURL }}"></audio></label>
+              <label>PK <audio controls preload="none" src="{{ .wet | relURL }}"></audio></label>
+            </div>
+          {{ end }}
           <a href="https://github.com/ajmwagar/pedalkernel/blob/main/{{ $path }}">View .pedal source →</a>
         </article>
       {{ end }}
@@ -78,7 +89,7 @@
     <h2>Hardware and model gaps</h2>
     <div class="catalog-roadmap-grid">
       <article><h3>Ibanez TS9</h3><p>Measured hardware captures exist at one noon-control setting. An independently qualified, complete hardware-to-model match remains open; the TS-808 clipper fixture covers only a stage.</p><a href="https://github.com/ajmwagar/pedalkernel/tree/main/hardware-goldens/ts9_noon">Hardware captures →</a></article>
-      <article><h3>Roland TR-808 bass drum</h3><p>The public kick model is simplified. A separate 500 ms PK/SPICE comparison covers the resonator body only and shows a decay gap. Click, pitch sweep, and the complete DrummerBoy voice are outside this comparison; it has no published neural pass.</p><a href="https://github.com/ajmwagar/pedalkernel/blob/main/pedalkernel-validate/docs/three-way-learned-audio.md">Comparison scope →</a></article>
+      <article><h3>Roland TR-808 bass drum</h3><p>The public kick model is simplified. A separate 500 ms PK/SPICE comparison covers the resonator body only and shows a decay gap. Click, pitch sweep, and the complete DrummerBoy voice are outside this comparison; it has no published neural pass.</p><a href="https://github.com/ajmwagar/pedalkernel/blob/main/pedalkernel-validate/docs/808-kick-body-gap.md">Measured body gap →</a></article>
       <article><h3>Roland TR-808 snare</h3><p>The public model covers a simplified tonal path. The noise/snappy path and faithful branch summing still need conversion and qualification.</p><a href="{{ "/book/circuit-provenance/" | relURL }}">Model limitations →</a></article>
       <article><h3>Neural circuit surrogates</h3><p>The separate Neural808 work has experimental teacher/student pilots. This public catalog marks no full pedal or drum model as neural-qualified until held-out PK and independent SPICE comparisons are published.</p><a href="{{ "/book/validation/" | relURL }}">Validation method →</a></article>
     </div>

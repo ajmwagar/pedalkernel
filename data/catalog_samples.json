@@ -1,0 +1,8 @@
+{
+  "tube_screamer": {
+    "source": "pedalkernel/examples/pedals/overdrive/tube_screamer.pedal",
+    "dry": "/audio/catalog/tube_screamer_dry.wav",
+    "wet": "/audio/catalog/tube_screamer_wet.wav",
+    "description": "Three-second deterministic synthetic plucks, default controls, 48 kHz mono. Dry and wet are separately peak-matched for listening; this does not measure circuit gain or hardware fidelity."
+  }
+}

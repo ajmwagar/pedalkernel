@@ -1153,3 +1153,19 @@ a.acc-zoom { cursor: zoom-in; display: block; }
   .acc-lb-btn { width: 2.4rem; height: 2.4rem; font-size: 1.5rem; }
   .acc-lb-img { max-height: 80vh; }
 }
+.catalog-audio {
+  margin: 0.75rem 0;
+  font-size: 0.82rem;
+}
+
+.catalog-audio label {
+  display: block;
+  margin-top: 0.45rem;
+}
+
+.catalog-audio audio {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin-top: 0.2rem;
+}
