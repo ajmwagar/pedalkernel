@@ -1036,6 +1036,7 @@ pub(super) fn build_rigid_from_group_with_hints(
                     graph,
                     sample_rate,
                     init_hints,
+                    supply_voltage,
                 )
                 .map(BuiltStage::MultiNl);
             }
@@ -1118,6 +1119,7 @@ pub(super) fn build_rigid_from_group_with_hints(
                     graph,
                     sample_rate,
                     init_hints,
+                    supply_voltage,
                 )
                 .map(BuiltStage::MultiNl)
             } else {

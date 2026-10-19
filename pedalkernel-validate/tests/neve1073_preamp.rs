@@ -172,7 +172,6 @@ fn transformer_turns_ratios_affect_preamp_level() {
 }
 
 #[test]
-#[ignore = "pedalkernel-bzz5: standalone BA284 default path is silent against ngspice"]
 fn ba284_mic_stage_matches_spice_level() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(BA284_PATH);
     if !path.exists() {
@@ -180,7 +179,11 @@ fn ba284_mic_stage_matches_spice_level() {
         return;
     }
     let pedal = parse_and_expand_pedal_file(&path).expect("parse BA284 mic stage");
-    let mut processor = compile_pedal(&pedal, 48_000.0).expect("compile BA284 mic stage");
+    let mut processor = compile_pedal(&pedal, 48_000.0).expect("compile coupled BA284 mic stage");
+    assert!(matches!(
+        processor.stages.as_slice(),
+        [pedalkernel_rt::processor::Stage::MultiNl(_)]
+    ));
     let sample_count = 14_400;
     let input =
         |i: usize, rate: f64| 0.001 * (std::f64::consts::TAU * 1_000.0 * i as f64 / rate).sin();
@@ -195,9 +198,10 @@ fn ba284_mic_stage_matches_spice_level() {
     let deck = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("spice-circuits/active/neve1073_ba284_mic.spice");
     let spice = runner
-        .simulate(&deck, &spice_input, "v_out")
+        .simulate_from_operating_point(&deck, &spice_input, "v_out")
         .expect("ngspice BA284 run");
     let wdf_amp = metrics::single_bin_amplitude(&wdf[12_000..], 1_000.0, 48_000.0);
+    let spice = runner.decimate_to_base(&spice);
     let spice_amp = metrics::single_bin_amplitude(&spice[spice.len() - 2_400..], 1_000.0, 48_000.0);
     eprintln!("BA284 1 kHz amplitude: WDF {wdf_amp:.9} V, SPICE {spice_amp:.9} V");
     assert!(wdf_amp.is_finite() && spice_amp.is_finite());

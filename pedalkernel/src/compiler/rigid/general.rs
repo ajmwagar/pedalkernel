@@ -57,8 +57,9 @@ pub(in crate::compiler) fn build_general_mna_from_edges_with_hints(
     graph: &CircuitGraph,
     sample_rate: f64,
     init_hints: &[crate::dsl::InitHint],
+    supply_voltage: f64,
 ) -> Result<MultiNlStage, String> {
-    build_general_mna_from_edges_inner(all_edges, graph, sample_rate, init_hints, 9.0)
+    build_general_mna_from_edges_inner(all_edges, graph, sample_rate, init_hints, supply_voltage)
 }
 
 /// Build from raw edge indices with explicit supply voltage (#85).
@@ -621,22 +622,24 @@ fn build_general_mna_from_edges_inner(
     // via the exact wave-domain inversion (`apply_dc_qpoint_seed`).  Runs by
     // DEFAULT: non-BJT / degenerate groups return `None` and keep their linear
     // `dc_bias`, staying byte-identical.
-    // pedalkernel-y9hz: a NAMED `init { Q: saturated/cutoff/... }` hint on any
-    // device of this group is the asymmetric-OSCILLATOR seed path (cross-coupled
-    // astables): the whole point is to start the NR AWAY from the network's
-    // symmetric DC fixed point so the multivibrator breaks symmetry
-    // deterministically. The group q-point seed would overwrite every port's
-    // warm-start with that symmetric root (measured: bjt_astable initial_v_prev
-    // with-hints == without-hints once the solver — post-129p — converges on
-    // the astable's metastable symmetric root). Skip the seed and keep the
-    // hinted state authoritative, mirroring the WDF call-site's has_hint guard.
+    // pedalkernel-y9hz: an explicitly asymmetric `saturated` / `cutoff` /
+    // `reverse` hint is the oscillator seed path (cross-coupled astables).
+    // Keep that hint authoritative instead of replacing it with a symmetric
+    // group DC solution. A plain `active` / `forward` hint only asks for a
+    // conducting initial guess; it must not suppress the group DC solution.
+    // BA284 labels all three transistors `active`, and suppressing its solved
+    // 24 V operating point lets the runtime collapse into a cutoff branch.
     // Explicit `op { }` seeds re-override AFTER this in apply_op_seed (Step 11)
     // and need no gate.
-    let has_named_bjt_hint = init_hints.iter().any(|h| {
-        matches!(h.state, crate::dsl::InitState::Named(_))
+    let has_asymmetric_bjt_hint = init_hints.iter().any(|h| {
+        matches!(
+            &h.state,
+            crate::dsl::InitState::Named(state)
+                if matches!(state.as_str(), "saturated" | "cutoff" | "reverse")
+        )
             && nl_comp_labels.iter().any(|l| l == &h.device_label)
     });
-    if !has_named_bjt_hint {
+    if !has_asymmetric_bjt_hint {
         // pedalkernel-onu2 (RCA GAPs 2a+4a on pedalkernel-a5ho): the DC solve
         // must see the whole DC-CLOSURE of the group's BJT terminals, not the
         // group-local edges alone — a bias network split across flow groups

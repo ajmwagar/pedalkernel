@@ -588,4 +588,14 @@ fn edge_guard_passes_clean_triode_build() {
 
     super::rigid::build_general_mna_from_edges_with_supply(&all_edges, &graph, 48_000.0, 250.0)
         .expect("clean triode build must pass the edge guard");
+
+    let hinted = super::rigid::build_general_mna_from_edges_with_hints(
+        &all_edges,
+        &graph,
+        48_000.0,
+        &pedal.init_hints,
+        250.0,
+    )
+    .expect("hint-capable builder must retain the caller's supply");
+    assert_eq!(hinted.supply_voltage, 250.0);
 }

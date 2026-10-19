@@ -130,6 +130,28 @@ impl SpiceRunner {
         input: &[f64],
         output_node: &str,
     ) -> Result<Vec<f64>, SpiceError> {
+        self.simulate_inner(circuit_path, input, output_node, true)
+    }
+
+    /// Start the transient from ngspice's solved DC operating point. This is
+    /// needed for circuits whose bias network has a long settling time: `UIC`
+    /// starts every capacitor uncharged and can give a misleading AC level.
+    pub fn simulate_from_operating_point(
+        &self,
+        circuit_path: impl AsRef<Path>,
+        input: &[f64],
+        output_node: &str,
+    ) -> Result<Vec<f64>, SpiceError> {
+        self.simulate_inner(circuit_path, input, output_node, false)
+    }
+
+    fn simulate_inner(
+        &self,
+        circuit_path: impl AsRef<Path>,
+        input: &[f64],
+        output_node: &str,
+        use_uic: bool,
+    ) -> Result<Vec<f64>, SpiceError> {
         let circuit_path = circuit_path.as_ref();
         if !circuit_path.exists() {
             return Err(SpiceError::CircuitNotFound(
@@ -144,8 +166,14 @@ impl SpiceRunner {
 
         // Generate complete netlist with inline PWL
         let duration = input.len() as f64 / self.config.internal_rate();
-        let netlist =
-            self.generate_netlist(circuit_path, input, duration, output_node, &output_path)?;
+        let netlist = self.generate_netlist(
+            circuit_path,
+            input,
+            duration,
+            output_node,
+            &output_path,
+            use_uic,
+        )?;
         let sample_time_offset = if single_sample_impulse(input).is_some() {
             0.5 * self.config.timestep()
         } else {
@@ -248,6 +276,7 @@ impl SpiceRunner {
         duration: f64,
         output_node: &str,
         output_file: &Path,
+        use_uic: bool,
     ) -> Result<String, SpiceError> {
         let raw_body = std::fs::read_to_string(circuit_path)?;
         // Strip standalone-deck elements before embedding in the harness netlist
@@ -257,6 +286,7 @@ impl SpiceRunner {
         // Generate inline PWL data (more portable than file= syntax)
         let pwl_data = self.generate_pwl_inline(input_signal);
 
+        let startup = if use_uic { " UIC" } else { "" };
         let netlist = format!(
             r#"* PedalKernel Golden Reference Generation
 * Circuit: {circuit_name}
@@ -278,7 +308,7 @@ VIN v_in 0 PWL({pwl_data})
 .OPTIONS METHOD=GEAR MAXORD=2
 .OPTIONS ITL1=500 ITL2=200 ITL4=200 DELMAX=50u
 
-.TRAN {timestep:.12e} {duration:.12e} 0 {timestep:.12e} UIC
+.TRAN {timestep:.12e} {duration:.12e} 0 {timestep:.12e}{startup}
 
 .CONTROL
   set filetype=ascii

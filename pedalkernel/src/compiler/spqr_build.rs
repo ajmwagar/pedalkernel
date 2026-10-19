@@ -230,12 +230,37 @@ pub fn compile_via_spqr_with_options(
         return Ok(compiled);
     }
 
-    if options.collapse_nl {
+    // A fully active, coupled BJT card needs one DC operating point across all
+    // devices. Splitting it into one-port blockwise roots loses the cross-device
+    // bias network (BA284's three roots otherwise all start at cutoff).
+    let active_bjts: Vec<_> = pedal
+        .components
+        .iter()
+        .filter(|c| {
+            c.kind.as_any().is::<super::components::Npn>()
+                || c.kind.as_any().is::<super::components::Pnp>()
+        })
+        .collect();
+    let coupled_active_bjts = active_bjts.len() >= 2
+        && pedal
+            .components
+            .iter()
+            .filter(|c| c.kind.is_nonlinear())
+            .count()
+            == active_bjts.len()
+        && active_bjts.iter().all(|c| {
+            pedal.init_hints.iter().any(|hint| {
+                hint.device_label == c.id
+                    && matches!(&hint.state, crate::dsl::InitState::Named(state) if state == "active")
+            })
+        });
+    if options.collapse_nl || coupled_active_bjts {
         let stage = build_general_mna_from_edges_with_hints(
             &all_edges,
             &graph,
             sample_rate,
             &pedal.init_hints,
+            supply_voltage,
         )?;
         let mut compiled = CompiledPedal {
             stages: vec![Stage::MultiNl(stage)],

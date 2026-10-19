@@ -841,12 +841,17 @@ impl BjtTwoPort {
         (vbe, vce)
     }
 
-    /// Compute IS-dependent Vbe clamp for max 100mA collector current.
+    /// Bound external Vbe at the intrinsic 100 mA junction limit. The solver
+    /// works with terminal voltages, which include RB/RE drops; clamping those
+    /// at the intrinsic junction voltage can exclude a valid operating point.
     fn compute_vbe_max(model: &GummelPoonModel) -> crate::Wave {
         let i_max = 0.1; // 100mA — generous bound for small-signal BJTs
-        let vbe_max =
+        let intrinsic_vbe =
             model.nf * model.vt * crate::math::ln((i_max / model.is) as crate::Wave) as crate::Wave;
-        vbe_max.clamp(0.3, 1.0) // At least 0.3V, at most 1.0V
+        let (ic, ib) = model.currents(intrinsic_vbe, intrinsic_vbe - 5.0);
+        let external_vbe =
+            intrinsic_vbe + ib.max(0.0) * model.rb + (ic + ib).max(0.0) * model.re;
+        external_vbe.clamp(0.3, 1.0)
     }
 
     /// Validate analytical Jacobian by comparing eval() output with analytical
@@ -1806,9 +1811,8 @@ impl NlDeviceIv for DiffPairRoot {
 mod grouped_charge_tests {
     use super::*;
 
-    #[test]
-    fn grouped_bjt_charge_is_history_dependent_and_resettable() {
-        let model = GummelPoonModel {
+    fn test_model() -> GummelPoonModel {
+        GummelPoonModel {
             is: 4.66e-12, bf: 360.0, br: 2.0, nf: 1.0, nr: 1.0,
             vt: 0.02585, vaf: 100.0, var: crate::Wave::INFINITY,
             ikf: 0.25, ikr: crate::Wave::INFINITY,
@@ -1817,7 +1821,12 @@ mod grouped_charge_tests {
             cjc: 212.1e-12, vjc: 0.75, mjc: 0.4,
             rb: 3.0, re: 0.0, rc: 0.04, tf: 80e-9, tr: 2.55e-6,
             is_pnp: false,
-        };
+        }
+    }
+
+    #[test]
+    fn grouped_bjt_charge_is_history_dependent_and_resettable() {
+        let model = test_model();
         let mut charged = BjtTwoPort::new(model).with_charge_rate(96_000.0);
         let static_device = BjtTwoPort::new(model);
         let bias = [0.7, 10.0];
@@ -1850,6 +1859,27 @@ mod grouped_charge_tests {
         charged.reset_charge();
         charged.eval(&next, &mut charged_i, &mut charged_j);
         assert_eq!(charged_i, static_i, "reset must clear junction-charge history");
+    }
+
+    #[test]
+    fn vbe_clamp_includes_parasitic_terminal_drop() {
+        use crate::elements::nonlinear::solver::NlDeviceGroupIv;
+
+        let model = GummelPoonModel {
+            is: 14.8e-15,
+            bf: 500.0,
+            rb: 500.0,
+            re: 0.5,
+            ..test_model()
+        };
+        let intrinsic = model.nf * model.vt * crate::math::ln(0.1 / model.is);
+        let bjt = BjtTwoPort::new(model);
+        let (_, external_limit) = bjt.v_clamp_port(0);
+        assert!(external_limit > intrinsic);
+        assert!(
+            external_limit > 0.8848,
+            "BA284 DC seed must remain in bounds: {external_limit}"
+        );
     }
 }
 
