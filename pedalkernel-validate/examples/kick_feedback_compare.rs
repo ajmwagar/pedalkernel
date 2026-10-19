@@ -51,6 +51,10 @@ fn normalized_tail(trace: &[(f64, f64)]) -> f64 {
     rms_window(trace, 0.11, 0.17) / rms_window(trace, 0.03, 0.07)
 }
 
+fn normalized_long_tail(trace: &[(f64, f64)]) -> f64 {
+    rms_window(trace, 0.30, 0.45) / rms_window(trace, 0.03, 0.07)
+}
+
 fn frequency(trace: &[(f64, f64)]) -> f64 {
     // Exact-time least-squares sinusoid scan; tolerates ngspice's adaptive
     // initial time steps and a decaying envelope better than crossing counts.
@@ -101,7 +105,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     )?;
     let temp = tempfile::tempdir()?;
     let mut rows = Vec::new();
-    println!("VR6\tPK_hz\tSPICE_hz\tPK_tail_ratio\tSPICE_tail_ratio");
+    println!(
+        "VR6\tPK_hz\tSPICE_hz\tPK_tail_ratio\tSPICE_tail_ratio\tPK_long_tail\tSPICE_long_tail"
+    );
     for position in [0.0, 0.5, 1.0] {
         let deck_path = temp.path().join(format!("kick-{position:.1}.spice"));
         let data_path = temp.path().join(format!("kick-{position:.1}.dat"));
@@ -123,11 +129,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         let spice_hz = frequency(&spice);
         let pk_tail = normalized_tail(&pk);
         let spice_tail = normalized_tail(&spice);
-        println!("{position:.1}\t{pk_hz:.1}\t{spice_hz:.1}\t{pk_tail:.5}\t{spice_tail:.5}");
+        let pk_long_tail = normalized_long_tail(&pk);
+        let spice_long_tail = normalized_long_tail(&spice);
+        println!("{position:.1}\t{pk_hz:.1}\t{spice_hz:.1}\t{pk_tail:.5}\t{spice_tail:.5}\t{pk_long_tail:.5}\t{spice_long_tail:.5}");
         if (pk_hz - spice_hz).abs() > 5.0 || !(0.5..=2.0).contains(&(pk_tail / spice_tail)) {
             return Err(
                 format!("feedback-buffer parity outside scope at VR6={position:.1}").into(),
             );
+        }
+        // At minimum decay both signals are nearly silent by 300 ms, so a
+        // relative long-tail check is only meaningful for ringing settings.
+        if position >= 0.5 && !(0.5..=2.0).contains(&(pk_long_tail / spice_long_tail)) {
+            return Err(format!("500 ms decay parity outside scope at VR6={position:.1}").into());
         }
         rows.push(serde_json::json!({
             "position": position,
@@ -135,6 +148,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             "spice_hz": spice_hz,
             "pk_tail_ratio": pk_tail,
             "spice_tail_ratio": spice_tail,
+            "pk_long_tail_ratio": pk_long_tail,
+            "spice_long_tail_ratio": spice_long_tail,
         }));
     }
     if let Some(path) = output_path {
@@ -142,7 +157,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "kick_808": {
                 "source": SOURCE_REL,
                 "deck": DECK_REL,
-                "scope": "Linearized U1/U2 feedback-buffer body: pitch and normalized 110–170 ms / 30–70 ms tail ratio, not complete-device waveform or hardware parity.",
+                "scope": "Linearized U1/U2 feedback-buffer body: pitch and normalized 110–170 ms and 300–450 ms tails versus 30–70 ms, not complete-device waveform or hardware parity.",
                 "rows": rows,
             }
         });
@@ -169,6 +184,7 @@ mod tests {
             .collect();
         let scaled: Vec<_> = trace.iter().map(|&(t, y)| (t, y * 7.0)).collect();
         assert!((normalized_tail(&trace) - normalized_tail(&scaled)).abs() < 1e-12);
+        assert!((normalized_long_tail(&trace) - normalized_long_tail(&scaled)).abs() < 1e-12);
         assert!((frequency(&trace) - 48.0).abs() <= 1.0);
     }
 }

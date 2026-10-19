@@ -73,6 +73,12 @@ different, source-derived feedback buffer and its own topology-matched SPICE
 comparison. The old Q=30 state-space golden is a chosen behavioral target,
 not a topology-matched oracle for the private source.
 
+For a source-bound 500 ms benchmark, the public Eurorack model's separate
+U1/U2 SPICE deck now checks a normalized 300–450 ms tail against 30–70 ms.
+At VR6=0.5 the PK/SPICE ratios are 0.119/0.112; at VR6=1.0 they are
+0.614/0.546. Those comparisons pass a factor-of-two envelope gate, but
+they do not validate the private voice or its waveform/attack path.
+
 As a result, lowering the NRMSE by changing R/C values alone would calibrate
 one artificial IIR against another. Leave the production `.pedal`, both
 goldens, and other drum voices unchanged until the private voice can use a
