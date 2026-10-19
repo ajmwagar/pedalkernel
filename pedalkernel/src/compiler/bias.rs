@@ -4127,6 +4127,15 @@ const BJT_PARASITIC_MAX_ITER: usize = 40;
 /// before calling and re-applies it to the returned currents), so the damped
 /// Picard runs in the same normalized space as the runtime `eval`.
 fn bjt_currents_terminal(model: &GummelPoonModel, vbe_term: f64, vbc_term: f64) -> (f64, f64) {
+    bjt_currents_terminal_mode(model, vbe_term, vbc_term, false)
+}
+
+fn bjt_currents_terminal_mode(
+    model: &GummelPoonModel,
+    vbe_term: f64,
+    vbc_term: f64,
+    robust_overdrive: bool,
+) -> (f64, f64) {
     let rb = model.rb as f64;
     let re = model.re as f64;
     let rc = model.rc as f64;
@@ -4162,7 +4171,7 @@ fn bjt_currents_terminal(model: &GummelPoonModel, vbe_term: f64, vbc_term: f64) 
     let ie = ic + ib;
     let vbe_residual = vbe_int + ib * rb + ie * re - vbe_term;
     let vce_residual = vce_int + ic * rc + ie * re - vce_term;
-    if vbe_residual.abs() < 1e-6 && vce_residual.abs() < 1e-6 {
+    if !robust_overdrive || (vbe_residual.abs() < 1e-6 && vce_residual.abs() < 1e-6) {
         return (ic, ib);
     }
 
@@ -4217,6 +4226,37 @@ pub(super) fn solve_bjt_group_dc_qpoint_with_overrides(
     graph: &CircuitGraph,
     supply_voltage: f64,
     interior_overrides: &HashSet<NodeId>,
+) -> Option<std::collections::HashMap<NodeId, f64>> {
+    solve_bjt_group_dc_qpoint_mode(
+        nl_kinds,
+        all_edges,
+        graph,
+        supply_voltage,
+        interior_overrides,
+        false,
+    )
+    .or_else(|| {
+        // Preserve the historical solve when it is physical. Only retry
+        // with bounded terminal currents after its physicality gate rejects
+        // the result (the BA284 high-Vbe cutoff Picard failure).
+        solve_bjt_group_dc_qpoint_mode(
+            nl_kinds,
+            all_edges,
+            graph,
+            supply_voltage,
+            interior_overrides,
+            true,
+        )
+    })
+}
+
+fn solve_bjt_group_dc_qpoint_mode(
+    nl_kinds: &[NonlinearKind],
+    all_edges: &[usize],
+    graph: &CircuitGraph,
+    supply_voltage: f64,
+    interior_overrides: &HashSet<NodeId>,
+    robust_overdrive: bool,
 ) -> Option<std::collections::HashMap<NodeId, f64>> {
     // Gather the BJTs (skip diode-connected: those are handled as 1-port diodes).
     struct BjtRef<'a> {
@@ -4490,7 +4530,7 @@ pub(super) fn solve_bjt_group_dc_qpoint_with_overrides(
                 // Apply the SAME parasitic terminal→internal map as runtime
                 // `BjtTwoPort::eval` (see `bjt_currents_terminal`): the node
                 // voltages are TERMINAL, not intrinsic-junction.
-                let (ic, ib_) = bjt_currents_terminal(model, vbe, vbc);
+                let (ic, ib_) = bjt_currents_terminal_mode(model, vbe, vbc, robust_overdrive);
                 let (ic, ib_) = (sign * ic, sign * ib_);
                 // Terminal currents flowing INTO the device (leaving the node):
                 //   base: +Ib, collector: +Ic, emitter: -(Ib+Ic)
@@ -4520,7 +4560,8 @@ pub(super) fn solve_bjt_group_dc_qpoint_with_overrides(
                     }
                     let vbe_p = sign * (vbn - ven);
                     let vbc_p = sign * (vbn - vcn);
-                    let (icp, ibp) = bjt_currents_terminal(model, vbe_p, vbc_p);
+                    let (icp, ibp) =
+                        bjt_currents_terminal_mode(model, vbe_p, vbc_p, robust_overdrive);
                     let (icp, ibp) = (sign * icp, sign * ibp);
                     let dterm = [
                         (b.base, (ibp - ib_) / h),
@@ -4705,7 +4746,7 @@ mod tests {
         // The BA284 grouped DC Newton solve can probe far above a silicon
         // junction's intrinsic Vbe. Series resistance must absorb the excess
         // terminal voltage instead of returning the cutoff Picard endpoint.
-        let (ic, ib) = bjt_currents_terminal(&model, 16.69, 16.69 - 23.96);
+        let (ic, ib) = bjt_currents_terminal_mode(&model, 16.69, 16.69 - 23.96, true);
         assert!(ic.is_finite() && ib.is_finite());
         assert!(ic > 1e-5, "overdriven BJT collapsed to cutoff: Ic={ic}");
         assert!(ib > 0.0, "overdriven BJT lost base current: Ib={ib}");
