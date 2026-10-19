@@ -20,6 +20,10 @@ cd pedalkernel-validate
   --suite drums --test 808_kick --signal trigger \
   --pk /path/to/current-pk-trigger.npy \
   --student /path/to/kick-student-trigger.npy
+../target/debug/pedalkernel-validate triangulate \
+  --suite drums --test 808_kick_decay --signal trigger_500ms \
+  --student /path/to/kick-body-student-500ms.npy \
+  --window-start-ms 100 --window-end-ms 500
 ```
 
 The three questions are distinct. `pk_vs_spice` bounds teacher fidelity for
@@ -31,24 +35,27 @@ bins qualified**, especially for a weak or short transient. Use NRMSE and
 peak error as the primary numbers, then inspect frequency and decay behavior.
 
 On 2026-10-19, live PK runs were compared with the committed ngspice reference
-at 384 kHz over 38,400 frames. For TS-808, the shipped K-table and direct NR
-paths produced byte-identical waveforms. The “student” file
-in this smoke test was deliberately the exact live PK trace to prove that the
-command preserves teacher error; these are **not learned-model results**.
+at 384 kHz. For TS-808, the shipped K-table and direct NR paths produced
+byte-identical waveforms. The “student” file in this smoke test was deliberately
+the exact live PK trace to prove that the command preserves teacher error;
+these are **not learned-model results**.
 
 | Target | PK vs SPICE NRMSE | Student vs PK | Student vs SPICE |
 | --- | ---: | ---: | ---: |
 | TS-808 clipper, 0.5 V / 1 kHz sine | −18.6171 dB | −∞ dB | −18.6171 dB |
-| 808 kick, trigger | +2.8278 dB | −∞ dB | +2.8278 dB |
+| 808 kick body, 0–100 ms | +2.8278 dB | −∞ dB | +2.8278 dB |
+| 808 kick body, 0–500 ms | +3.6120 dB | −∞ dB | +3.6120 dB |
+| 808 kick body, 100–500 ms | +4.9589 dB | −∞ dB | +4.9589 dB |
 
 The WDF goldens had been stale: before refreshing them, the same comparison
 gave +7.5808 dB and +17.8566 dB. They have now been regenerated from current
 PK, and the TS-808 validation thresholds have been tightened to the measured
 behavior. The kick SPICE deck is a behavioral resonator-body model;
 DrummerBoy also applies pitch sweep, click, and other DSP outside the `.pedal`
-circuit. These 100 ms traces do not cover the full kick decay. A full-voice BD
-comparison needs a longer, scope-matched SPICE reference or a separate
-hardware recording. Neither target yet has a measured student/PK/SPICE result.
+circuit. The new 500 ms body trace exposes a larger tail error than the old
+100 ms check. A full-voice BD comparison still needs a scope-matched SPICE
+reference or a hardware recording. Neither target yet has a measured
+student/PK/SPICE result.
 
 For reproducibility, retain the exact three trace files, test label, rate,
 control settings, circuit/deck revision, and hashes with each experiment.

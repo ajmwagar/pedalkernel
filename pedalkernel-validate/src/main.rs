@@ -162,6 +162,12 @@ enum Commands {
         /// Optional fundamental for harmonic metrics.
         #[arg(long)]
         fundamental_hz: Option<f64>,
+        /// Start of comparison window in milliseconds (default: 0).
+        #[arg(long, default_value_t = 0.0)]
+        window_start_ms: f64,
+        /// End of comparison window in milliseconds (default: whole trace).
+        #[arg(long)]
+        window_end_ms: Option<f64>,
     },
 
     /// Generate golden references from SPICE simulation
@@ -291,8 +297,8 @@ fn main() -> anyhow::Result<()> {
         Some(Commands::CompareGoldens { suite, test }) => {
             compare_goldens(&cli, suite, test.clone())?;
         }
-        Some(Commands::Triangulate { suite, test, signal, student, pk, fundamental_hz }) => {
-            triangulate(&cli, suite, test, signal, student, pk.as_deref(), *fundamental_hz)?;
+        Some(Commands::Triangulate { suite, test, signal, student, pk, fundamental_hz, window_start_ms, window_end_ms }) => {
+            triangulate(&cli, suite, test, signal, student, pk.as_deref(), *fundamental_hz, *window_start_ms, *window_end_ms)?;
         }
         Some(Commands::GenerateSpice {
             suite,
@@ -671,6 +677,8 @@ fn triangulate(
     student_path: &std::path::Path,
     pk_override: Option<&std::path::Path>,
     fundamental_hz: Option<f64>,
+    window_start_ms: f64,
+    window_end_ms: Option<f64>,
 ) -> anyhow::Result<()> {
     use pedalkernel_validate::{npy, triangulate};
 
@@ -685,9 +693,21 @@ fn triangulate(
     let pk = npy::read_f64(&pk_path)?;
     let spice = npy::read_f64(&spice_path)?;
     let student = npy::read_f64(student_path)?;
-    let result = triangulate::compare(&pk, &spice, &student, sample_rate, fundamental_hz)
+    if pk.len() != spice.len() || pk.len() != student.len() {
+        anyhow::bail!("PK, SPICE and student traces must have the same length");
+    }
+    let end_ms = window_end_ms.unwrap_or(pk.len() as f64 * 1000.0 / sample_rate);
+    if !window_start_ms.is_finite() || !end_ms.is_finite() || window_start_ms < 0.0 || end_ms <= window_start_ms {
+        anyhow::bail!("invalid comparison window");
+    }
+    let start = (window_start_ms * sample_rate / 1000.0).round() as usize;
+    let end = (end_ms * sample_rate / 1000.0).round() as usize;
+    if end > pk.len() || end.saturating_sub(start) < 2 {
+        anyhow::bail!("comparison window exceeds trace or has fewer than two samples");
+    }
+    let result = triangulate::compare(&pk[start..end], &spice[start..end], &student[start..end], sample_rate, fundamental_hz)
         .map_err(anyhow::Error::msg)?;
-    println!("suite={suite} test={test} signal={signal} sample_rate={sample_rate} frames={}", pk.len());
+    println!("suite={suite} test={test} signal={signal} sample_rate={sample_rate} frames={} window_ms={window_start_ms:.3}..{end_ms:.3}", end - start);
     println!("pk={}\nspice={}\nstudent={}", pk_path.display(), spice_path.display(), student_path.display());
     for (pair, metrics) in [
         ("pk_vs_spice", &result.pk_vs_spice),

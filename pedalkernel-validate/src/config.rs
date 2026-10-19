@@ -194,6 +194,14 @@ pub enum SignalConfig {
         #[serde(default)]
         label: Option<String>,
     },
+    #[serde(rename = "impulse_window")]
+    ImpulseWindow {
+        #[serde(default = "default_amplitude")]
+        amplitude: f64,
+        duration: f64,
+        #[serde(default)]
+        label: Option<String>,
+    },
     #[serde(rename = "sine")]
     Sine {
         frequency: f64,
@@ -281,6 +289,9 @@ impl SignalConfig {
             SignalConfig::Impulse { label, .. } => {
                 label.clone().unwrap_or_else(|| "impulse".to_string())
             }
+            SignalConfig::ImpulseWindow { label, .. } => {
+                label.clone().unwrap_or_else(|| "impulse_window".to_string())
+            }
             SignalConfig::Sine { label, .. } => label.clone().unwrap_or_else(|| "sine".to_string()),
             SignalConfig::TwoTone { label, .. } => {
                 label.clone().unwrap_or_else(|| "two_tone".to_string())
@@ -307,6 +318,12 @@ impl SignalConfig {
             SignalConfig::Impulse { amplitude, .. } => SignalSpec::Impulse {
                 amplitude: *amplitude,
             },
+            SignalConfig::ImpulseWindow { amplitude, duration, .. } => {
+                SignalSpec::ImpulseWindow {
+                    amplitude: *amplitude,
+                    duration: *duration,
+                }
+            }
             SignalConfig::Sine {
                 frequency,
                 amplitude,
@@ -514,7 +531,7 @@ impl TestCase {
         if suite_name == "compressor" {
             return ValidationProfile::KnownGap;
         }
-        if suite_name == "drums" && test_name == "808_kick" {
+        if suite_name == "drums" && matches!(test_name, "808_kick" | "808_kick_decay") {
             // This reference captures only 100 ms of a behavioral resonator
             // body; DrummerBoy's pitch/click layers and decay are out of scope.
             return ValidationProfile::KnownGap;
@@ -3700,6 +3717,33 @@ fn default_suites() -> BTreeMap<String, TestSuite> {
                         warmup_trim_ms: Some(0.0),
                         pending_reference: false,
                         // Private circuit: bootstrap falls back to pedalkernel-pro.
+                        pro_circuit_path: Some(
+                            "crates/drummerboy/drummerboy-core/pedals/808_kick.pedal".to_string(),
+                        ),
+                    },
+                );
+
+                // Same resonator body, observed through the longer decay tail.
+                // This remains distinct from the DrummerBoy full voice.
+                tests.insert(
+                    "808_kick_decay".to_string(),
+                    TestCase {
+                        circuit: "drums/808_kick.pedal".to_string(),
+                        description: "TR-808 kick resonator body, 500ms impulse response".to_string(),
+                        signals: vec![SignalConfig::ImpulseWindow {
+                            amplitude: 1.0,
+                            duration: 0.5,
+                            label: Some("trigger_500ms".to_string()),
+                        }],
+                        metrics: vec![MetricConfig::TimeDomain, MetricConfig::Spectral],
+                        pass_criteria: PassCriteria {
+                            normalized_rms_error_db: Some(7.0),
+                            peak_error_db: Some(4.0),
+                            spectral_error_db: Some(10.0),
+                            ..Default::default()
+                        },
+                        warmup_trim_ms: Some(0.0),
+                        pending_reference: false,
                         pro_circuit_path: Some(
                             "crates/drummerboy/drummerboy-core/pedals/808_kick.pedal".to_string(),
                         ),

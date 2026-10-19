@@ -163,6 +163,11 @@ pub enum SignalSpec {
     Impulse {
         amplitude: f64,
     },
+    /// A one-sample impulse followed by an explicit observation window.
+    ImpulseWindow {
+        amplitude: f64,
+        duration: f64,
+    },
     Sine {
         frequency: f64,
         amplitude: f64,
@@ -203,6 +208,9 @@ impl SignalSpec {
         match self {
             SignalSpec::Impulse { amplitude } => {
                 impulse((sample_rate * 0.1) as usize, *amplitude) // 100ms default
+            }
+            SignalSpec::ImpulseWindow { amplitude, duration } => {
+                impulse((sample_rate * duration) as usize, *amplitude)
             }
             SignalSpec::Sine {
                 frequency,
@@ -255,6 +263,18 @@ mod tests {
         assert_eq!(sig.len(), 100);
         assert_eq!(sig[0], 1.0);
         assert!(sig[1..].iter().all(|&x| x == 0.0));
+    }
+
+    #[test]
+    fn impulse_window_preserves_one_sample_trigger_over_long_decay() {
+        let sig = SignalSpec::ImpulseWindow {
+            amplitude: 0.7,
+            duration: 0.5,
+        }
+        .generate(48_000.0);
+        assert_eq!(sig.len(), 24_000);
+        assert_eq!(sig[0], 0.7);
+        assert!(sig[1..].iter().all(|&sample| sample == 0.0));
     }
 
     #[test]
