@@ -666,7 +666,10 @@ mod tests {
 
         assert!(stage.set_control_pot("Gain", 0.8));
         assert_eq!(stage.as_iir().unwrap().pot_bindings[0].position, 0.8);
-        assert!((stage.as_iir().unwrap().iir.b_coeffs[0] + 8.0).abs() < 1e-9);
+        // A Generic binding only records the position. Without a lookup table
+        // or a circuit role, changing one numerator term would corrupt the
+        // filter instead of modeling this control.
+        assert!((stage.as_iir().unwrap().iir.b_coeffs[0] - 1.0).abs() < 1e-9);
         assert!(!stage.set_control_pot("Tone", 0.5));
     }
 
@@ -813,17 +816,21 @@ mod tests {
             "algebraic-output c_vector collapsed to ~0 ({c_out:?}); state \
              coupling was dropped into feedthrough d={d_ft}"
         );
+        assert_eq!(b_d.len(), 2 * n_states, "bilinear input has current and previous terms");
+        let dc_gain = mna.dc_gain(0, Some(2));
+        assert!((dc_gain - 1.0).abs() < 0.01, "MNA DC gain {dc_gain:.4} should be unity");
 
         // Behavioural check: measure peak gain at a low and a high frequency.
         let measure = |freq: crate::Wave| -> crate::Wave {
             let n = (fs * 0.5) as usize;
             let mut x = alloc::vec![0.0; n_states];
             let mut work = alloc::vec![0.0; n_states];
+            let mut previous_input = 0.0;
             let mut peak = 0.0 as crate::Wave;
             for i in 0..n {
                 let u = crate::math::sin(2.0 * crate::math::PI * freq * i as crate::Wave / fs);
                 for r in 0..n_states {
-                    let mut v = b_d[r] * u;
+                    let mut v = b_d[r] * u + b_d[n_states + r] * previous_input;
                     for cc in 0..n_states {
                         v += a_d[r * n_states + cc] * x[cc];
                     }
@@ -831,10 +838,10 @@ mod tests {
                 }
                 let mut y = d_ft * u;
                 for r in 0..n_states {
-                    // trapezoidal output (matches bilinear midpoint)
-                    y += c_out[r] * (work[r] + x[r]) * 0.5;
+                    y += c_out[r] * work[r];
                 }
                 x.copy_from_slice(&work);
+                previous_input = u;
                 if i > n * 3 / 4 {
                     peak = peak.max(y.abs());
                 }
