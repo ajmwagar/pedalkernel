@@ -349,6 +349,28 @@ pub fn compile_via_spqr_with_options(
         super::dsp_block::split_groups_at_behavioral_gaps(&mut feedback_groups, &graph, pedal);
     }
     eprintln!("  [compile] Step 1 done: {} groups", feedback_groups.len());
+    // Opt-in ownership trace for circuits whose passive network spans active
+    // groups. Repeated edge indices expose shared electrical stamps directly.
+    if std::env::var_os("PK_GROUP_DEBUG").is_some() {
+        let mut owners = std::collections::BTreeMap::<usize, Vec<usize>>::new();
+        for (index, group) in feedback_groups.iter().enumerate() {
+            let edges = group.all_edges();
+            for &edge in &edges {
+                owners.entry(edge).or_default().push(index);
+            }
+            let names: Vec<_> = edges
+                .iter()
+                .map(|&edge| graph.components[graph.edges[edge].comp_idx].id.as_str())
+                .collect();
+            eprintln!("  [compile] group {index}: {names:?}");
+        }
+        for (edge, groups) in owners {
+            if groups.len() > 1 {
+                let component = &graph.components[graph.edges[edge].comp_idx].id;
+                eprintln!("  [compile] shared edge {edge} ({component}) in groups {groups:?}");
+            }
+        }
+    }
 
     // Step 1b: Compute signal flow distance for each group via BFS from in_node.
     // Each group's distance = min BFS hop count from in_node to any node in the group.
