@@ -44,8 +44,7 @@
             {{ if not (fileExists (printf "static%s" .dry)) }}{{ errorf "missing catalog dry audio: %s" .dry }}{{ end }}
             {{ if not (fileExists (printf "static%s" .wet)) }}{{ errorf "missing catalog PK audio: %s" .wet }}{{ end }}
             <div class="catalog-audio"><p>{{ .description }}</p>
-              <label>Dry <audio controls preload="none" src="{{ .dry | relURL }}"></audio></label>
-              <label>PK <audio controls preload="none" src="{{ .wet | relURL }}"></audio></label>
+              <label>PK example <audio controls preload="none" src="{{ .wet | relURL }}"></audio></label>
             </div>
           {{ end }}
           <a href="{{ printf "/circuits/model/%s/" (strings.TrimSuffix ".pedal" $rel) | relURL }}">Open circuit page →</a>

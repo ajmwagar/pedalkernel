@@ -85,7 +85,7 @@
       {{ if not (fileExists (printf "static%s" $sample.dry)) }}{{ errorf "missing catalog dry audio: %s" $sample.dry }}{{ end }}
       {{ if not (fileExists (printf "static%s" $sample.wet)) }}{{ errorf "missing catalog PK audio: %s" $sample.wet }}{{ end }}
       <p>{{ $sample.description }}</p>
-      <div class="catalog-audio-pair"><label>Dry input<audio controls preload="none" src="{{ $sample.dry | relURL }}"></audio></label><label>PedalKernel output<audio controls preload="none" src="{{ $sample.wet | relURL }}"></audio></label></div>
+      <div class="catalog-audio-pair"><label>{{ default "Dry input" $sample.input_label }}<audio controls preload="none" src="{{ $sample.dry | relURL }}"></audio></label><label>PedalKernel output<audio controls preload="none" src="{{ $sample.wet | relURL }}"></audio></label></div>
     {{ else }}
       <p>No verified, publishable listening sample is linked to this entry yet.</p>
     {{ end }}

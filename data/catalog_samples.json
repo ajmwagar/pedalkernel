@@ -4,5 +4,12 @@
     "dry": "/audio/catalog/tube_screamer_dry.wav",
     "wet": "/audio/catalog/tube_screamer_wet.wav",
     "description": "Three-second deterministic synthetic plucks, default controls, 48 kHz mono. Dry and wet are separately peak-matched for listening; this does not measure circuit gain or hardware fidelity."
+  },
+  "kick_808": {
+    "source": "pedalkernel/examples/eurorack/drums/kick_808.pedal",
+    "input_label": "Trigger input",
+    "dry": "/audio/catalog/kick_808_dry.wav",
+    "wet": "/audio/catalog/kick_808_wet.wav",
+    "description": "Four 1 ms normalized triggers, 48 kHz mono, default controls. The PedalKernel output is peak-matched for listening. This simplified Eurorack voice has fixed minimum decay and known pitch/decay gaps versus its SPICE reference; it is not a hardware recording."
   }
 }
