@@ -1,0 +1,7 @@
+{
+  "pedalkernel-validate/circuits/compressor/dyna_comp.pedal": "pedalkernel/examples/pedals/compressor/dyna_comp.pedal",
+  "pedalkernel-validate/circuits/compressor/fet_leveler.pedal": "pedalkernel/examples/outboard/compressor/fet_leveler.pedal",
+  "pedalkernel-validate/circuits/compressor/la2a.pedal": "pedalkernel/examples/outboard/compressor/la2a.pedal",
+  "pedalkernel-validate/circuits/compressor/opto_leveler.pedal": "pedalkernel/examples/outboard/compressor/opto_leveler.pedal",
+  "pedalkernel-validate/circuits/compressor/vca_bus_comp.pedal": "pedalkernel/examples/outboard/compressor/vca_bus_comp.pedal"
+}

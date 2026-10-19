@@ -1,0 +1,19 @@
+{{/* Source files are the inventory. The two namespaces keep model and fixture
+     names distinct, and adding a .pedal automatically adds its detail page. */}}
+{{ range slice (dict "root" "pedalkernel/examples" "kind" "model") (dict "root" "pedalkernel-validate/circuits" "kind" "fixture") }}
+  {{ $root := .root }}
+  {{ $kind := .kind }}
+  {{ range sort (partial "catalog/walk.html" $root) }}
+    {{ $source := . }}
+    {{ $rel := strings.TrimPrefix (printf "%s/" $root) $source }}
+    {{ $stem := strings.TrimSuffix ".pedal" $rel }}
+    {{ $name := index (split $stem "/") (sub (len (split $stem "/")) 1) | humanize }}
+    {{ $.AddPage (dict
+      "kind" "page"
+      "path" (printf "%s/%s" $kind $stem)
+      "title" $name
+      "params" (dict "source" $source "source_rel" $rel "catalog_kind" $kind)
+      "content" (dict "mediaType" "text/markdown" "value" "")
+    ) }}
+  {{ end }}
+{{ end }}

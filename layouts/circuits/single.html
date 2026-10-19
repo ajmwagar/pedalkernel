@@ -1,113 +1,99 @@
 {{ define "main" }}
-{{ $examples := sort (partial "catalog/walk.html" "pedalkernel/examples") }}
-{{ $fixtures := sort (partial "catalog/walk.html" "pedalkernel-validate/circuits") }}
-{{ $accuracy := site.Data.accuracy }}
-<div class="catalog">
+{{ $source := .Params.source }}
+{{ $readableSource := default $source (index site.Data.catalog_source_aliases $source) }}
+{{ $rel := .Params.source_rel }}
+{{ $kind := .Params.catalog_kind }}
+{{ $stem := strings.TrimSuffix ".pedal" $rel }}
+{{ $spice := printf "pedalkernel-validate/spice-circuits/%s.spice" $stem }}
+{{ $schematic := printf "static/schematics/%s/%s.svg" $kind $stem }}
+{{ $slug := index (split $stem "/") (sub (len (split $stem "/")) 1) }}
+{{ $sample := index site.Data.catalog_samples $slug }}
+{{ $hardware := index site.Data.catalog_hardware $slug }}
+{{ $results := partial "catalog/fixture-results.html" $rel }}
+{{ if not (fileExists $readableSource) }}{{ errorf "catalog source disappeared: %s" $readableSource }}{{ end }}
+<article class="catalog-detail">
+  <nav class="catalog-detail-back"><a href="{{ "/circuits/" | relURL }}">← Circuit library</a></nav>
   <header class="catalog-hero">
-    <p class="catalog-kicker">Source-backed circuit index</p>
+    <p class="catalog-kicker">{{ if eq $kind "model" }}Public .pedal model{{ else }}Validation fixture{{ end }} · {{ index (split $rel "/") 0 }}</p>
     <h1>{{ .Title }}</h1>
-    <p>{{ .Description }}</p>
-    <div class="catalog-counts">
-      <span><strong>{{ len $examples }}</strong> public models</span>
-      <span><strong>{{ len $fixtures }}</strong> validation fixtures</span>
-      <span>SPICE snapshot <strong>{{ $accuracy.run_timestamp }}</strong></span>
-    </div>
+    <p><code>{{ $rel }}</code></p>
   </header>
 
-  <div class="catalog-intro prose">{{ .Content }}</div>
-
-  <label class="catalog-search-label" for="catalog-search">Find a circuit</label>
-  <input id="catalog-search" class="catalog-search" type="search" placeholder="Name, family, or file path" autocomplete="off" aria-controls="catalog-models catalog-fixtures">
-  <p id="catalog-search-count" class="catalog-search-count" aria-live="polite"></p>
-
-  <section id="catalog-models" class="catalog-section">
-    <h2>Public models <span>{{ len $examples }}</span></h2>
-    <p class="catalog-section-note">PK source means a DSL model exists; runnability and fidelity vary by circuit. Published audio is a synthetic listening demo, not a hardware-fidelity check. No model below has a qualified full-circuit SPICE or neural pass.</p>
-    <div class="catalog-grid">
-      {{ range $examples }}
-        {{ $path := . }}
-        {{ $rel := strings.TrimPrefix "pedalkernel/examples/" $path }}
-        {{ $parts := split $rel "/" }}
-        {{ $family := index $parts 0 }}
-        {{ $slug := replaceRE "\\.pedal$" "" (index $parts (sub (len $parts) 1)) }}
-        {{ $name := $slug | humanize }}
-        {{ $sample := index site.Data.catalog_samples $slug }}
-        <article class="catalog-card" data-search="{{ lower (printf "%s %s %s" $name $family $rel) }}">
-          <div class="catalog-card-top"><span class="catalog-family">{{ $family }}</span><span class="catalog-status catalog-source">PK model</span></div>
-          <h3>{{ $name }}</h3>
-          <code>{{ $rel }}</code>
-          <p class="catalog-card-meta">SPICE: full circuit unverified<br>Neural: no qualified student<br>Audio: {{ if $sample }}synthetic A/B demo{{ else }}no published sample{{ end }}</p>
-          {{ with $sample }}
-            {{ if ne .source $path }}{{ errorf "catalog audio source mismatch for %s" $path }}{{ end }}
-            {{ if not (fileExists (printf "static%s" .dry)) }}{{ errorf "missing catalog dry audio: %s" .dry }}{{ end }}
-            {{ if not (fileExists (printf "static%s" .wet)) }}{{ errorf "missing catalog PK audio: %s" .wet }}{{ end }}
-            <div class="catalog-audio"><p>{{ .description }}</p>
-              <label>Dry <audio controls preload="none" src="{{ .dry | relURL }}"></audio></label>
-              <label>PK <audio controls preload="none" src="{{ .wet | relURL }}"></audio></label>
-            </div>
-          {{ end }}
-          <a href="https://github.com/ajmwagar/pedalkernel/blob/main/{{ $path }}">View .pedal source →</a>
-        </article>
-      {{ end }}
-    </div>
+  <section class="catalog-detail-section catalog-hardware">
+    <h2>Hardware and history</h2>
+    {{ with $hardware }}
+      {{ if not (fileExists (printf "static%s" .image)) }}{{ errorf "missing licensed hardware image: %s" .image }}{{ end }}
+      <div class="catalog-hardware-grid">
+        <div>
+          <h3>{{ .hardware_name }}</h3>
+          <p>{{ .summary }}</p>
+          <p>{{ .history }}</p>
+          <p class="catalog-sources">Sources: {{ range $index, $source := .history_sources }}{{ if $index }} · {{ end }}<a href="{{ $source.url }}">{{ $source.label }}</a>{{ end }}</p>
+        </div>
+        <figure>
+          <img src="{{ .image | relURL }}" alt="{{ .image_alt }}" loading="lazy">
+          <figcaption>{{ .photo_note }} Photo: <a href="{{ .photo_page }}">{{ .photo_credit }}</a>, <a href="{{ .photo_license_url }}">{{ .photo_license }}</a>.</figcaption>
+        </figure>
+      </div>
+    {{ else }}
+      <p>Hardware history and a licensed reference photograph have not yet been researched for this entry. The source and test evidence below are available now.</p>
+    {{ end }}
   </section>
 
-  <section id="catalog-fixtures" class="catalog-section">
-    <h2>SPICE validation fixtures <span>{{ len $fixtures }}</span></h2>
-    <p class="catalog-section-note">Each result refers only to the tested fixture and signals in the committed snapshot. “Not scored” means the fixture has no matching entry in that report.</p>
-    <div class="catalog-grid">
-      {{ range $fixtures }}
-        {{ $path := . }}
-        {{ $rel := strings.TrimPrefix "pedalkernel-validate/circuits/" $path }}
-        {{ $parts := split $rel "/" }}
-        {{ $family := index $parts 0 }}
-        {{ $test := replaceRE "\\.pedal$" "" (index $parts (sub (len $parts) 1)) }}
-        {{ $prefix := printf "%s/%s/" $family $test }}
-        {{ $passed := 0 }}{{ $failed := 0 }}
-        {{ range $key, $result := $accuracy.circuits }}
-          {{ if strings.HasPrefix $key $prefix }}
-            {{ if $result.passed }}{{ $passed = add $passed 1 }}{{ else }}{{ $failed = add $failed 1 }}{{ end }}
+  <section class="catalog-detail-section">
+    <h2>.pedal source</h2>
+    <p>This is the committed DSL source for this entry. <a href="https://github.com/ajmwagar/pedalkernel/blob/main/{{ $readableSource }}">View in GitHub →</a></p>
+    <details><summary>Read .pedal</summary><pre><code>{{ readFile $readableSource }}</code></pre></details>
+  </section>
+
+  <section class="catalog-detail-section">
+    <h2>Schematic</h2>
+    {{ if fileExists $schematic }}
+      <figure><img src="{{ strings.TrimPrefix "static" $schematic | relURL }}" alt="Schematic for {{ .Title }}"><figcaption>Repository schematic artifact; check its provenance before treating it as a hardware schematic.</figcaption></figure>
+    {{ else }}
+      <p>No source-bound schematic is published for this entry yet. Legion of BOM can emit a <code>.pedal</code> from its circuit model; the reverse translation and artifact binding are still to be qualified.</p>
+    {{ end }}
+  </section>
+
+  <section class="catalog-detail-section">
+    <h2>SPICE and validation</h2>
+    {{ if fileExists $spice }}
+      <p><a href="https://github.com/ajmwagar/pedalkernel/blob/main/{{ $spice }}">View SPICE deck →</a></p>
+      <details><summary>Read SPICE deck</summary><pre><code>{{ readFile $spice }}</code></pre></details>
+    {{ else }}
+      <p>No exact-path SPICE deck is linked to this entry. A stage fixture elsewhere in the library does not establish complete-device parity.</p>
+    {{ end }}
+    {{ if eq $kind "fixture" }}
+      <p>Committed report: {{ site.Data.accuracy.run_timestamp }} · {{ $results.passed }}/{{ $results.total }} tested signals passing. <a href="{{ "/accuracy/" | relURL }}">Full accuracy report →</a></p>
+      {{ if gt $results.total 0 }}
+        <table class="catalog-results"><thead><tr><th>Signal</th><th>Result</th><th>NRMSE</th></tr></thead><tbody>
+        {{ range $key, $result := site.Data.accuracy.circuits }}
+          {{ if strings.HasPrefix $key $results.prefix }}
+          <tr><td>{{ strings.TrimPrefix $results.prefix $key }}</td><td>{{ if $result.passed }}Pass{{ else }}Fail{{ end }}</td><td>{{ with $result.metrics }}{{ printf "%.2f dB" .normalized_rms_error_db }}{{ else }}—{{ end }}</td></tr>
           {{ end }}
         {{ end }}
-        {{ $scored := add $passed $failed }}
-        <article class="catalog-card" data-search="{{ lower (printf "%s %s %s" $test $family $rel) }}">
-          <div class="catalog-card-top"><span class="catalog-family">{{ $family }}</span>
-            {{ if gt $failed 0 }}<span class="catalog-status catalog-gap">{{ $failed }} failing</span>
-            {{ else if gt $scored 0 }}<span class="catalog-status catalog-pass">{{ $passed }} passing</span>
-            {{ else }}<span class="catalog-status">Not scored</span>{{ end }}
-          </div>
-          <h3>{{ $test | humanize }}</h3>
-          <code>{{ $rel }}</code>
-          <p class="catalog-card-meta">{{ if gt $scored 0 }}{{ $passed }}/{{ $scored }} tested signals pass{{ else }}No result in the published SPICE snapshot{{ end }}<br>Neural: no qualified student</p>
-          <a href="https://github.com/ajmwagar/pedalkernel/blob/main/{{ $path }}">View fixture →</a>
-        </article>
-      {{ end }}
-    </div>
+        </tbody></table>
+      {{ else }}<p>No signal for this fixture is scored in the published report.</p>{{ end }}
+    {{ else }}
+      <p>No complete-model SPICE qualification is published for this `.pedal` example.</p>
+    {{ end }}
   </section>
 
-  <section class="catalog-section catalog-roadmap">
-    <h2>Hardware and model gaps</h2>
-    <div class="catalog-roadmap-grid">
-      <article><h3>Ibanez TS9</h3><p>Measured hardware captures exist at one noon-control setting. An independently qualified, complete hardware-to-model match remains open; the TS-808 clipper fixture covers only a stage.</p><a href="https://github.com/ajmwagar/pedalkernel/tree/main/hardware-goldens/ts9_noon">Hardware captures →</a></article>
-      <article><h3>Roland TR-808 bass drum</h3><p>The public kick model is simplified. A separate 500 ms PK/SPICE comparison covers the resonator body only and shows a decay gap. Click, pitch sweep, and the complete DrummerBoy voice are outside this comparison; it has no published neural pass.</p><a href="https://github.com/ajmwagar/pedalkernel/blob/main/pedalkernel-validate/docs/808-kick-body-gap.md">Measured body gap →</a></article>
-      <article><h3>Roland TR-808 snare</h3><p>The public model covers a simplified tonal path. The noise/snappy path and faithful branch summing still need conversion and qualification.</p><a href="{{ "/book/circuit-provenance/" | relURL }}">Model limitations →</a></article>
-      <article><h3>Neural circuit surrogates</h3><p>The separate Neural808 work has experimental teacher/student pilots. This public catalog marks no full pedal or drum model as neural-qualified until held-out PK and independent SPICE comparisons are published.</p><a href="{{ "/book/validation/" | relURL }}">Validation method →</a></article>
-    </div>
+  <section class="catalog-detail-section">
+    <h2>Listening samples</h2>
+    {{ if and $sample (eq $sample.source $source) }}
+      {{ if not (fileExists (printf "static%s" $sample.dry)) }}{{ errorf "missing catalog dry audio: %s" $sample.dry }}{{ end }}
+      {{ if not (fileExists (printf "static%s" $sample.wet)) }}{{ errorf "missing catalog PK audio: %s" $sample.wet }}{{ end }}
+      <p>{{ $sample.description }}</p>
+      <div class="catalog-audio-pair"><label>Dry input<audio controls preload="none" src="{{ $sample.dry | relURL }}"></audio></label><label>PedalKernel output<audio controls preload="none" src="{{ $sample.wet | relURL }}"></audio></label></div>
+    {{ else }}
+      <p>No verified, publishable listening sample is linked to this entry yet.</p>
+    {{ end }}
   </section>
-</div>
-<script>
-  const catalogSearch = document.getElementById('catalog-search');
-  const catalogCount = document.getElementById('catalog-search-count');
-  const catalogCards = [...document.querySelectorAll('.catalog-card')];
-  catalogSearch.addEventListener('input', () => {
-    const query = catalogSearch.value.trim().toLocaleLowerCase();
-    let visible = 0;
-    for (const card of catalogCards) {
-      const show = card.dataset.search.includes(query);
-      card.hidden = !show;
-      if (show) visible++;
-    }
-    catalogCount.textContent = query ? `${visible} of ${catalogCards.length} circuits shown` : '';
-  });
-</script>
+
+  <section class="catalog-detail-section">
+    <h2>Neural student</h2>
+    <p>No held-out neural student is qualified for this exact circuit and signal scope. The separate Neural808 Cowbell work is a research pilot with substantial remaining waveform error, not a replacement for a catalog model.</p>
+  </section>
+</article>
 {{ end }}

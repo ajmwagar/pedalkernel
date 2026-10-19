@@ -1,0 +1,49 @@
+{
+  "tube_screamer": {
+    "hardware_name": "Ibanez TS808 Tube Screamer",
+    "summary": "An overdrive pedal family with Drive, Tone, and Level controls. The photograph shows a TS808 reissue; this .pedal file is a modeled circuit, not a claim of exact revision parity.",
+    "history": "The Tube Screamer family originated in the late 1970s and has since been reissued in several forms. Ibanez still lists the TS808 among its Tube Screamer products.",
+    "history_sources": [
+      {"label": "Ibanez TS808 product history", "url": "https://www.ibanez.com/jp/products/detail/ts808_99.html"},
+      {"label": "Ibanez Tube Screamer family", "url": "https://www.ibanez.com/eu/products/model/tube_screamer/"}
+    ],
+    "image": "/images/hardware/tube_screamer.jpg",
+    "image_alt": "Green Ibanez TS808 Tube Screamer pedal photographed with cables attached",
+    "photo_credit": "Guitar Chalk",
+    "photo_page": "https://commons.wikimedia.org/wiki/File:Ibanez_TS808_Tube_Screamer_(48588080527).jpg",
+    "photo_license": "CC BY 2.0",
+    "photo_license_url": "https://creativecommons.org/licenses/by/2.0/",
+    "photo_note": "2019 TS808 reissue photograph; resized from the original."
+  },
+  "dyna_comp": {
+    "hardware_name": "MXR Dyna Comp",
+    "summary": "Two-knob compressor pedal. The photograph shows an M-102 unit; circuit revisions and current products should not be assumed identical to this .pedal model.",
+    "history": "MXR released the Dyna Comp in 1972. Its Output and Sensitivity controls set level and compression, and the original design used a CA3080 integrated circuit.",
+    "history_sources": [
+      {"label": "Dunlop: A Dyna Comp-rehensive History", "url": "https://lifestyle.jimdunlop.com/a-dyna-comp-rehensive-history/"}
+    ],
+    "image": "/images/hardware/dyna_comp.jpg",
+    "image_alt": "Red MXR M-102 Dyna Comp pedal with Output and Sensitivity knobs",
+    "photo_credit": "Roadside Guitars",
+    "photo_page": "https://commons.wikimedia.org/wiki/File:MXR_M-102_Dyna_Comp.jpg",
+    "photo_license": "CC BY-SA 2.0",
+    "photo_license_url": "https://creativecommons.org/licenses/by-sa/2.0/",
+    "photo_note": "M-102 reference photograph; resized from the original."
+  },
+  "kick_808": {
+    "hardware_name": "Roland TR-808 bass drum",
+    "summary": "The bass-drum voice belongs to the TR-808 Rhythm Composer. This public .pedal example is simplified and does not represent the entire instrument or its sequencer.",
+    "history": "Roland introduced the TR-808 in 1980. Its drum sounds were created with analog circuitry, and the bass drum offered Level, Tone, and Decay controls.",
+    "history_sources": [
+      {"label": "Roland: The TR-808 Story", "url": "https://www.roland.com/uk/promos/roland_tr-808/?lang=en-GB"},
+      {"label": "Roland TR-808 owner's manual", "url": "https://cdn.roland.com/assets/media/pdf/TR-808_OM.pdf"}
+    ],
+    "image": "/images/hardware/tr_808.jpg",
+    "image_alt": "Roland TR-808 Rhythm Composer viewed from above",
+    "photo_credit": "Eriq at Dutch Wikipedia",
+    "photo_page": "https://commons.wikimedia.org/wiki/File:Roland_TR-808_drum_machine.jpg",
+    "photo_license": "CC BY-SA 3.0",
+    "photo_license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "photo_note": "Whole-instrument reference photograph; resized from the original."
+  }
+}

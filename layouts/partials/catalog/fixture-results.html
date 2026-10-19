@@ -1,0 +1,8 @@
+{{ $prefix := printf "%s/" (strings.TrimSuffix ".pedal" .) }}
+{{ $passed := 0 }}{{ $failed := 0 }}
+{{ range $key, $result := site.Data.accuracy.circuits }}
+  {{ if strings.HasPrefix $key $prefix }}
+    {{ if $result.passed }}{{ $passed = add $passed 1 }}{{ else }}{{ $failed = add $failed 1 }}{{ end }}
+  {{ end }}
+{{ end }}
+{{ return (dict "passed" $passed "failed" $failed "total" (add $passed $failed) "prefix" $prefix) }}
