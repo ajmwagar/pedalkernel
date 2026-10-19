@@ -997,11 +997,12 @@ pub(super) fn build_rigid_from_group_with_hints(
         }
     }
 
-    // When IIR synthesis is disabled, passive rigid RC/RLC networks still need
-    // a cheap compiled form. StateSpace is the nearest non-IIR fallback for
-    // linear, non-VCVS subgraphs; active feedback groups continue below into
-    // the WDF feedback adaptor cases.
-    if !allow_iir && stats.vcvs_count == 0 {
+    // When IIR synthesis is disabled, linear reactive networks still need a
+    // compiled transfer. Try the MNA-derived state-space form for active as
+    // well as passive groups before the scalar feedback fallback: an active
+    // filter with a downstream pot/coupling network cannot be represented by
+    // Black's resistive gain alone.
+    if !allow_iir && stats.nl_count == 0 && stats.reactive_count > 0 {
         let pendant_trees = Vec::new();
         if let Ok(ss) = state_space::build_state_space_stage(
             &linear_edge_indices,
