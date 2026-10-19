@@ -533,7 +533,7 @@ fn build_general_mna_from_edges_inner(
     // — ref + model type — so the runtime op-point readout names the physical
     // transistor, never a guessed port index).
     let (nl_devices, device_groups) =
-        create_nl_devices(&nl_kinds, &nl_comp_labels, supply_voltage)?;
+        create_nl_devices(&nl_kinds, &nl_comp_labels, supply_voltage, effective_rate)?;
 
     // Step 8: Assemble stage
     let mut stage = assemble_multi_nl_stage(
@@ -2231,6 +2231,7 @@ fn create_nl_devices(
     nl_kinds: &[NonlinearKind],
     nl_comp_labels: &[String],
     supply_voltage: f64,
+    effective_rate: f64,
 ) -> Result<(Vec<NlDeviceKind>, Option<MultiNlDeviceGroups>), String> {
     // `nl_comp_labels[i]` is the `.pedal` component ref of `nl_kinds[i]` (1:1,
     // same build order); `nl_device_type(nl_kinds[i])` is its model type. The
@@ -2331,15 +2332,15 @@ fn create_nl_devices(
             identities.push(identity_for(i));
             match kind {
                 NonlinearKind::BjtNpn { model_name, .. } if !is_diode_connected_bjt(kind) => {
-                    groups.push(NlDeviceGroupKind::BjtTwoPort(BjtTwoPort::new(
-                        gummel_poon_model(model_name),
-                    )));
+                    let bjt = BjtTwoPort::new(gummel_poon_model(model_name))
+                        .with_charge_rate(effective_rate as crate::Wave);
+                    groups.push(NlDeviceGroupKind::BjtTwoPort(bjt));
                     offset += 2;
                 }
                 NonlinearKind::BjtPnp { model_name, .. } if !is_diode_connected_bjt(kind) => {
-                    groups.push(NlDeviceGroupKind::BjtTwoPort(BjtTwoPort::new_pnp(
-                        gummel_poon_model(model_name),
-                    )));
+                    let bjt = BjtTwoPort::new_pnp(gummel_poon_model(model_name))
+                        .with_charge_rate(effective_rate as crate::Wave);
+                    groups.push(NlDeviceGroupKind::BjtTwoPort(bjt));
                     offset += 2;
                 }
                 NonlinearKind::BjtNpn { .. } | NonlinearKind::BjtPnp { .. } => {

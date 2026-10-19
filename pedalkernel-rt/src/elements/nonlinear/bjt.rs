@@ -379,10 +379,8 @@ impl GummelPoonModel {
     /// `ic` is the collector current at the current operating point (A).
     ///
     /// # Note
-    /// These capacitances are currently computed by `BjtGummelPoonRoot` for
-    /// reactive transient simulation. `BjtTwoPort` does not yet integrate them
-    /// into its Newton-Raphson solver; a future task should add sample-rate
-    /// and state tracking analogous to `BjtGummelPoonRoot::cap_be_state`.
+    /// `BjtGummelPoonRoot` and the grouped `BjtTwoPort` both use these
+    /// capacitances in their transient companions.
     #[inline]
     pub fn capacitance_be(&self, vbe: crate::Wave, ic: crate::Wave) -> crate::Wave {
         // Depletion capacitance
@@ -428,7 +426,7 @@ impl GummelPoonModel {
     /// `ie` is the emitter current at the current operating point (A).
     ///
     /// # Note
-    /// See note on `capacitance_be` regarding integration into `BjtTwoPort`.
+    /// See `BjtTwoPort::add_charge_currents` for grouped transient use.
     #[inline]
     pub fn capacitance_bc(&self, vbc: crate::Wave, ie: crate::Wave) -> crate::Wave {
         // Depletion capacitance
@@ -761,6 +759,14 @@ pub struct BjtTwoPort {
     /// Whether to use analytical Jacobian (validated at construction).
     /// Falls back to numerical if analytical produces poor NR convergence.
     use_analytical_jac: bool,
+    /// Internal rate for the grouped junction-charge companion. Zero keeps
+    /// stand-alone DC/model probes purely resistive.
+    #[cfg_attr(feature = "serde", serde(default))]
+    charge_rate: crate::Wave,
+    #[cfg_attr(feature = "serde", serde(default))]
+    charge_prev: [crate::Wave; 2],
+    #[cfg_attr(feature = "serde", serde(default))]
+    charge_initialized: bool,
 }
 
 impl BjtTwoPort {
@@ -854,6 +860,9 @@ impl BjtTwoPort {
             v_max: 50.0,
             vbe_max,
             use_analytical_jac: true,
+            charge_rate: 0.0,
+            charge_prev: [0.0; 2],
+            charge_initialized: false,
         };
         let numerical_bjt = BjtTwoPort {
             model: *model,
@@ -861,6 +870,9 @@ impl BjtTwoPort {
             v_max: 50.0,
             vbe_max,
             use_analytical_jac: false,
+            charge_rate: 0.0,
+            charge_prev: [0.0; 2],
+            charge_initialized: false,
         };
 
         let sign = if is_pnp { -1.0 } else { 1.0 };
@@ -905,6 +917,9 @@ impl BjtTwoPort {
             v_max: 50.0,
             vbe_max,
             use_analytical_jac,
+            charge_rate: 0.0,
+            charge_prev: [0.0; 2],
+            charge_initialized: false,
         }
     }
 
@@ -918,7 +933,95 @@ impl BjtTwoPort {
             v_max: 50.0,
             vbe_max,
             use_analytical_jac,
+            charge_rate: 0.0,
+            charge_prev: [0.0; 2],
+            charge_initialized: false,
         }
+    }
+
+    /// Enable implicit junction-charge currents at the grouped stage's
+    /// internal sample rate. Charge history is committed once per solved
+    /// subsample, never during Newton iterations.
+    pub fn with_charge_rate(mut self, rate: crate::Wave) -> Self {
+        assert!(rate.is_finite() && rate > 0.0, "grouped BJT charge rate must be positive");
+        self.charge_rate = rate;
+        self
+    }
+
+    pub fn commit_charge(&mut self, vbe: crate::Wave, vce: crate::Wave) {
+        if self.charge_rate > 0.0 {
+            self.charge_prev = [vbe, vbe - vce];
+            self.charge_initialized = true;
+        }
+    }
+
+    pub fn reset_charge(&mut self) {
+        self.charge_initialized = false;
+        self.charge_prev = [0.0; 2];
+    }
+
+    fn add_charge_currents(
+        &self,
+        v: &[crate::Wave],
+        currents: &mut [crate::Wave],
+        jacobian: &mut [crate::Wave],
+    ) {
+        if self.charge_rate <= 0.0 || !self.charge_initialized {
+            return;
+        }
+        let sign = if self.is_pnp { -1.0 } else { 1.0 };
+        let vbe = v[0];
+        let vbc = v[0] - v[1];
+        let ic = sign * currents[1];
+        // The B-E diffusion charge follows forward collector transport. B-C
+        // reverse transit charge follows reverse junction transport, not total
+        // emitter current (which would create a fictitious µF-scale cap in a
+        // forward-active 2N3055). The depletion terms remain voltage based.
+        let cbe = self.model.capacitance_be(sign * vbe, ic.max(0.0));
+        let vbc_intrinsic = sign * vbc;
+        let reverse_arg = (vbc_intrinsic / (self.model.nr * self.model.vt)).min(40.0);
+        let reverse_exp = crate::math::exp(reverse_arg);
+        let reverse_current = (self.model.is * (reverse_exp - 1.0)).max(0.0);
+        let cbc = self.model.capacitance_bc(vbc_intrinsic, reverse_current);
+        let gbe = self.charge_rate * cbe;
+        let delta_be = vbe - self.charge_prev[0];
+        let delta_bc = vbc - self.charge_prev[1];
+        let ibe = gbe * delta_be;
+        let ibc = self.charge_rate * cbc * delta_bc;
+        // The companion conductance includes the derivative of voltage-
+        // dependent capacitance, especially TF*Ic/Vt. Omitting it gives NR a
+        // stale slope precisely where transistor harmonics are generated.
+        const DV: crate::Wave = 1e-5;
+        let cbe_plus = self.model.capacitance_be(sign * vbe + DV, 0.0);
+        let cbe_minus = self.model.capacitance_be(sign * vbe - DV, 0.0);
+        let dcbe_dep = sign * (cbe_plus - cbe_minus) / (2.0 * DV);
+        let diffusion_slope = if ic > 0.0 {
+            self.model.tf * sign / self.model.vt
+        } else {
+            0.0
+        };
+        let dibe_dvbe =
+            gbe + self.charge_rate * delta_be * (dcbe_dep + diffusion_slope * jacobian[2]);
+        let dibe_dvce = self.charge_rate * delta_be * diffusion_slope * jacobian[3];
+        let reverse_at = |voltage: crate::Wave| {
+            (self.model.is
+                * (crate::math::exp((voltage / (self.model.nr * self.model.vt)).min(40.0)) - 1.0))
+                .max(0.0)
+        };
+        let cbc_plus = self
+            .model
+            .capacitance_bc(vbc_intrinsic + DV, reverse_at(vbc_intrinsic + DV));
+        let cbc_minus = self
+            .model
+            .capacitance_bc(vbc_intrinsic - DV, reverse_at(vbc_intrinsic - DV));
+        let dcbc = sign * (cbc_plus - cbc_minus) / (2.0 * DV);
+        let gbc = self.charge_rate * (cbc + delta_bc * dcbc);
+        currents[0] += ibe + ibc;
+        currents[1] -= ibc;
+        jacobian[0] += dibe_dvbe + gbc;
+        jacobian[1] += dibe_dvce - gbc;
+        jacobian[2] -= gbc;
+        jacobian[3] += gbc;
     }
 
     /// Set the maximum Vce (supply voltage).
@@ -976,6 +1079,7 @@ impl NlDeviceGroupIv for BjtTwoPort {
             let (ic_m2, ib_m2) = eval_with_parasitics(vbe_ext, vce_ext - delta);
             jacobian[1] = (ib_p2 - ib_m2) / (2.0 * delta);
             jacobian[3] = (ic_p2 - ic_m2) / (2.0 * delta);
+            self.add_charge_currents(v, currents, jacobian);
             return;
         }
 
@@ -1073,6 +1177,7 @@ impl NlDeviceGroupIv for BjtTwoPort {
                 jacobian[3] = dic_dvce_int;
             }
         }
+        self.add_charge_currents(v, currents, jacobian);
     }
 
     fn v_clamp_port(&self, port: usize) -> (crate::Wave, crate::Wave) {
@@ -1696,6 +1801,57 @@ impl NlDeviceIv for DiffPairRoot {
 
 // Tests for BJT elements live in the pedalkernel crate (require model DB).
 // See pedalkernel/src/elements/nonlinear/bjt.rs for the canonical test suite.
+
+#[cfg(test)]
+mod grouped_charge_tests {
+    use super::*;
+
+    #[test]
+    fn grouped_bjt_charge_is_history_dependent_and_resettable() {
+        let model = GummelPoonModel {
+            is: 4.66e-12, bf: 360.0, br: 2.0, nf: 1.0, nr: 1.0,
+            vt: 0.02585, vaf: 100.0, var: crate::Wave::INFINITY,
+            ikf: 0.25, ikr: crate::Wave::INFINITY,
+            ise: 0.0, ne: 1.5, isc: 0.0, nc: 2.0,
+            cje: 580.2e-12, vje: 1.2, mje: 0.45,
+            cjc: 212.1e-12, vjc: 0.75, mjc: 0.4,
+            rb: 3.0, re: 0.0, rc: 0.04, tf: 80e-9, tr: 2.55e-6,
+            is_pnp: false,
+        };
+        let mut charged = BjtTwoPort::new(model).with_charge_rate(96_000.0);
+        let static_device = BjtTwoPort::new(model);
+        let bias = [0.7, 10.0];
+        let next = [0.7001, 10.0];
+        let mut charged_i = [0.0; 2];
+        let mut charged_j = [0.0; 4];
+        let mut static_i = [0.0; 2];
+        let mut static_j = [0.0; 4];
+
+        charged.eval(&bias, &mut charged_i, &mut charged_j);
+        static_device.eval(&bias, &mut static_i, &mut static_j);
+        assert_eq!(charged_i, static_i, "unprimed charge must not disturb DC");
+
+        charged.commit_charge(bias[0], bias[1]);
+        charged.eval(&next, &mut charged_i, &mut charged_j);
+        static_device.eval(&next, &mut static_i, &mut static_j);
+        assert!(charged_i[0] > static_i[0], "rising Vbe must charge the B-E junction");
+        assert!(charged_j[0] > static_j[0], "charge conductance must enter NR Jacobian");
+
+        let dv = 1e-6;
+        let mut plus_i = [0.0; 2];
+        let mut minus_i = [0.0; 2];
+        let mut scratch_j = [0.0; 4];
+        charged.eval(&[next[0] + dv, next[1]], &mut plus_i, &mut scratch_j);
+        charged.eval(&[next[0] - dv, next[1]], &mut minus_i, &mut scratch_j);
+        let numerical = (plus_i[0] - minus_i[0]) / (2.0 * dv);
+        let relative = (charged_j[0] - numerical).abs() / numerical.abs().max(1e-12);
+        assert!(relative < 0.02, "charge Jacobian differs from finite difference by {relative:.3}");
+
+        charged.reset_charge();
+        charged.eval(&next, &mut charged_i, &mut charged_j);
+        assert_eq!(charged_i, static_i, "reset must clear junction-charge history");
+    }
+}
 
 #[cfg(all(test, DISABLED_needs_model_db))]
 mod gummel_poon_tests {

@@ -159,12 +159,13 @@ impl SpiceRunner {
             .args(["-b", netlist_path.to_str().unwrap()])
             .output()?;
 
+        // Batch ngspice may exit successfully after aborting a transient.
+        // Inspect stderr before accepting a short wrdata file as a golden.
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        if is_convergence_failure(&stderr) {
+            return Err(SpiceError::ConvergenceFailed);
+        }
         if !result.status.success() {
-            let stderr = String::from_utf8_lossy(&result.stderr);
-            // Look for convergence errors
-            if stderr.contains("no convergence") || stderr.contains("timestep too small") {
-                return Err(SpiceError::ConvergenceFailed);
-            }
             return Err(SpiceError::ExecutionFailed(stderr.to_string()));
         }
 
@@ -535,6 +536,12 @@ VIN v_in 0 PWL({pwl_data})
             internal
         }
     }
+}
+
+fn is_convergence_failure(stderr: &str) -> bool {
+    stderr.contains("no convergence")
+        || stderr.contains("timestep too small")
+        || stderr.contains("Timestep too small")
 }
 
 fn single_sample_impulse(signal: &[f64]) -> Option<f64> {
@@ -912,6 +919,15 @@ pub fn generate_golden(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ngspice_batch_abort_is_a_convergence_failure() {
+        assert!(is_convergence_failure(
+            "doAnalyses: TRAN:  Timestep too small; time = 1.0e-5\nrun simulation(s) aborted"
+        ));
+        assert!(is_convergence_failure("no convergence in transient analysis"));
+        assert!(!is_convergence_failure("No. of Data Rows : 230400"));
+    }
 
     #[test]
     fn config_defaults_are_sensible() {

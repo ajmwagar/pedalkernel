@@ -6991,6 +6991,19 @@ impl MultiNlStage {
             } // end else (legacy delayed-passive path)
             } // end if !skip_nr — b_nl in workspace is either fresh or reused
 
+            // Commit intrinsic BJT junction-charge history only after the
+            // coupled solve. Newton probes must see the same prior sample
+            // state throughout one subsample.
+            if !skip_nr {
+                if let Some(ref mut dg) = self.device_groups {
+                    for (group, &offset) in dg.groups.iter_mut().zip(&dg.offsets) {
+                        if let NlDeviceGroupKind::BjtTwoPort(bjt) = group {
+                            bjt.commit_charge(self.v_prev[offset], self.v_prev[offset + 1]);
+                        }
+                    }
+                }
+            }
+
             // DC SERVO update (proportional DC-restoring spring, per solved
             // sub-sample — gated off by default, see `apply_bjt_dc_qpoint`):
             //   1. Low-pass the converged port voltage `v_prev` at bandwidth 1/τ
@@ -7280,6 +7293,13 @@ impl MultiNlStage {
         // Zeroing v_prev causes the NR solver to start far from the operating
         // point, leading to divergence and 100% CPU in real-time contexts.
         self.v_prev.copy_from_slice(&self.initial_v_prev);
+        if let Some(ref mut dg) = self.device_groups {
+            for group in &mut dg.groups {
+                if let NlDeviceGroupKind::BjtTwoPort(bjt) = group {
+                    bjt.reset_charge();
+                }
+            }
+        }
         // Reset 2-sample history for extrapolation warm-start.
         // Seed from initial_v_prev so extrapolation starts near the operating point.
         self.v_prev_2.copy_from_slice(&self.initial_v_prev);

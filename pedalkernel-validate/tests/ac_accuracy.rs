@@ -412,6 +412,13 @@ fn ac_accuracy_dashboard() {
             "si_fb_amp must meet the existing AC thresholds"
         );
     }
+    if let Some(r) = results.iter().find(|r| r.circuit == "neve1073_ba283") {
+        assert_eq!(
+            r.verdict,
+            ac_accuracy::AcVerdict::Clean,
+            "BA283 AC fidelity regressed"
+        );
+    }
 
     // ── BA283 decomposition — THE deliverable (the real AC error) ─────────────
     if let Some(r) = ba283 {
@@ -526,4 +533,42 @@ fn si_fb_amp_source_matched_fidelity_regression() {
         result.shape_spectral_db
     );
     assert!(result.shape_rms_db < -25.0, "aligned waveform: {:.2} dB", result.shape_rms_db);
+}
+
+#[test]
+fn ba283_charge_fidelity_regression() {
+    let circuit = &CIRCUITS[0];
+    let Some(source) = load_source(circuit) else {
+        eprintln!("BA283 private fixture absent; public si_fb_amp remains the CI gate");
+        return;
+    };
+    let golden =
+        npy::read_f64(golden_path(circuit.name, TEST_FREQ)).expect("public BA283 SPICE golden");
+    validate_golden(&golden, TEST_FREQ).expect("valid BA283 golden");
+    let wdf = wdf_window(circuit, &source, TEST_FREQ);
+    let result = ac_accuracy::evaluate(
+        circuit.name,
+        &wdf,
+        &golden,
+        SR,
+        TEST_FREQ,
+        vec![],
+        &AcThresholds::default(),
+    );
+    let fourth = result
+        .harmonics
+        .iter()
+        .find(|h| h.order == 4)
+        .expect("fourth harmonic");
+    assert!(result.gain_db.abs() < 0.2, "BA283 level: {:+.2} dB", result.gain_db);
+    assert!(
+        fourth.scored && fourth.error_db < 1.0,
+        "BA283 fourth harmonic: {fourth:?}"
+    );
+    assert!(
+        result.shape_spectral_db < 3.0,
+        "BA283 spectrum: {:.2} dB",
+        result.shape_spectral_db
+    );
+    assert_eq!(result.verdict, ac_accuracy::AcVerdict::Clean);
 }
