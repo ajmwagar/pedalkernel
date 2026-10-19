@@ -214,6 +214,10 @@ fn build_general_mna_from_edges_inner(
         }
     }
 
+    // The group edge list is formed from hash-backed graph traversals. Keep
+    // MNA coordinates stable across compiles; nonlinear Newton solves can
+    // otherwise land on different roots for an identical circuit.
+    node_set.sort_unstable();
     let num_mna_nodes = node_set.len();
     let mut num_vsources = 0usize;
     let vcc_vs_idx = if needs_vcc_port {
@@ -956,6 +960,22 @@ fn find_output_extract_node(
         return neighbor;
     }
 
+    // When the output transformer was lowered into a downstream passive
+    // stage, the upstream MNA must extract at its primary terminal. The
+    // secondary is the global `out` but has no ordinary graph edge here.
+    let transformer_primary = graph.components.iter().find_map(|comp| {
+        comp.kind.transformer_config()?;
+        let secondary = graph.node_names.get(&format!("{}.c", comp.id))?;
+        if *secondary != graph.out_node {
+            return None;
+        }
+        let primary = *graph.node_names.get(&format!("{}.a", comp.id))?;
+        node_set.contains(&primary).then_some(primary)
+    });
+    if transformer_primary.is_some() {
+        return transformer_primary;
+    }
+
     // Op-amp feedback stage with the global `out` in a downstream stage: the
     // stage's true output is the op-amp's nullor output node (U1.out), where the
     // closed-loop signal appears. (pedalkernel-9xu1)
@@ -1049,7 +1069,9 @@ fn classify_nl_devices(
     let mut nl_terminals = Vec::new();
     let mut seen: HashSet<usize> = HashSet::new();
 
-    for &eidx in all_edges {
+    let mut ordered_edges = all_edges.to_vec();
+    ordered_edges.sort_unstable();
+    for eidx in ordered_edges {
         if graph.effective_edge_kind(eidx) != EdgeKind::Nonlinear {
             continue;
         }

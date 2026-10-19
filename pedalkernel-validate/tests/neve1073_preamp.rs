@@ -1,7 +1,7 @@
 //! Integration gate for the private 1073 preamp assembly.
 //!
-//! The BA283 block has an independent SPICE golden. This gate tests the larger
-//! assembly's wiring and runtime behavior; it does not claim analog parity.
+//! The BA283 block has an independent SPICE golden. The full assembly parity
+//! gate remains ignored until cross-use stage partitioning is corrected.
 
 use pedalkernel::compiler::{compile_pedal, compile_pedal_with_options, CompileOptions};
 use pedalkernel::dsl::Pin;
@@ -9,10 +9,142 @@ use pedalkernel::dsl_expand::parse_and_expand_pedal_file;
 use pedalkernel::PedalProcessor;
 use pedalkernel_validate::metrics;
 use pedalkernel_validate::spice::{SpiceConfig, SpiceRunner};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 const PRO_PATH: &str = "../../pedalkernel-pro/pedals/500/1073/mic_pre.pedal";
 const BA284_PATH: &str = "../../pedalkernel-pro/pedals/500/1073/sub/ba284_mic.pedal";
+const OUTPUT_IRON_SPICE: &str = ".subckt OUTPUT_IRON pri sec
+RPO pri po 120
+LPO po pc 20m
+LMO pc 0 1.98
+RCO pc 0 500k
+CPO pc sc 180p
+ETO sc 0 pc 0 0.5
+FTO pc 0 ETO -0.5
+LSO sc so 5m
+RSO so sec 30
+.ends OUTPUT_IRON";
+
+fn assembled_spice_deck() -> Option<String> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mic = std::fs::read_to_string(root.join("spice-circuits/active/neve1073_ba284_mic.spice"))
+        .ok()?;
+    let amp =
+        std::fs::read_to_string(root.join("spice-circuits/active/neve1073_ba283.spice")).ok()?;
+    // E/F pairs implement lossless electrical coupling (Vp = n*Vs,
+    // n*Ip + Is = 0); the surrounding branches mirror the linear T model
+    // stamped by the compiler from transformers.model. This keeps winding
+    // loading in the independent ngspice reference.
+    Some(format!(
+        "* Neve 1073 BA284 -> BA283 with modeled input/output iron\n\
+         .subckt BA284 v_in v_out\n{mic}\n.ends BA284\n\
+         .subckt BA283 v_in v_out\n{amp}\n.ends BA283\n\
+         .subckt INPUT_IRON pri sec\n\
+         RPI pri pi 30\nLPI pi pc 0.3m\nLMI pc 0 0.2\nRCI pc 0 200k\n\
+         CPI pc sc 220p\nETI sc 0 pc 0 2\nFTI pc 0 ETI -2\n\
+         LSI sc si 1.2m\nRSI si sec 2k\n.ends INPUT_IRON\n\
+         {OUTPUT_IRON_SPICE}\n\
+         XTI v_in mic_in INPUT_IRON\n\
+         XMIC mic_in link BA284\n\
+         XAMP link amp_out BA283\n\
+         XTO amp_out v_out OUTPUT_IRON\n"
+    ))
+}
+
+fn spice_ac_output(body: &str) -> f64 {
+    let fixture = tempfile::tempdir().expect("SPICE deck tempdir");
+    let deck = fixture.path().join("reference.spice");
+    let source = format!(
+        "{body}\nVIN v_in 0 DC 0 AC 0.001\n.ac lin 1 1000 1000\n.control\nrun\nprint vm(v_out)\nquit\n.endc\n.end\n"
+    );
+    std::fs::write(&deck, source).expect("write SPICE deck");
+    let output = Command::new("ngspice")
+        .arg("-b")
+        .arg(&deck)
+        .output()
+        .expect("run ngspice");
+    assert!(
+        output.status.success(),
+        "ngspice failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("vm(v_out) = "))
+        .expect("ngspice output voltage")
+        .trim()
+        .parse()
+        .expect("ngspice output voltage number")
+}
+
+#[test]
+fn ba283_with_output_iron_matches_spice_level() {
+    let full = Path::new(env!("CARGO_MANIFEST_DIR")).join(PRO_PATH);
+    if !full.exists() {
+        return;
+    }
+    let source = std::fs::read_to_string(&full).unwrap();
+    let source = source
+        .replace("T_in: transformer(1:2, NEVE-1073-INPUT)", "")
+        .replace("micamp: use(\"sub/ba284_mic.pedal\")", "")
+        .replace("in  -> T_in.a", "in  -> amp.in")
+        .replace("gnd -> T_in.b", "")
+        .replace("T_in.c -> micamp.in", "")
+        .replace("T_in.d -> gnd", "")
+        .replace("micamp.out -> amp.in", "");
+    let raw = pedalkernel::dsl::parse_pedal_file(&source).unwrap();
+    let pedal = pedalkernel::dsl_expand::expand_uses(&raw, full.parent().unwrap()).unwrap();
+    let mut proc = compile_pedal(&pedal, 48_000.0).expect("compile BA283 with output iron");
+    proc.set_control("Gain", 0.5);
+    let output: Vec<_> = (0..52_800)
+        .map(|i| {
+            let x = 0.001 * (std::f64::consts::TAU * 1_000.0 * i as f64 / 48_000.0).sin();
+            proc.process(x)
+        })
+        .collect();
+    let wdf = metrics::single_bin_amplitude(&output[48_000..], 1_000.0, 48_000.0);
+    let amp = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("spice-circuits/active/neve1073_ba283.spice"),
+    )
+    .expect("BA283 SPICE deck");
+    let spice = spice_ac_output(&format!(
+        "* BA283 with output iron\n.subckt BA283 v_in v_out\n{amp}\n.ends BA283\n{OUTPUT_IRON_SPICE}\nXAMP v_in amp_out BA283\nXTO amp_out v_out OUTPUT_IRON"
+    ));
+    eprintln!("BA283 + output iron, settled 1 kHz: WDF={wdf:.9} V SPICE={spice:.9} V");
+    assert!(
+        (0.8..=1.25).contains(&(wdf / spice)),
+        "BA283+iron ratio {} outside ±2 dB",
+        wdf / spice
+    );
+}
+
+#[test]
+#[ignore = "cross-use BA284/BA283 grouping still duplicates feedback edges and loses level"]
+fn assembled_1073_matches_spice_level() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(PRO_PATH);
+    if !path.exists() {
+        eprintln!("SKIP: private 1073 preamp fixture absent");
+        return;
+    }
+    let pedal = parse_and_expand_pedal_file(&path).expect("expand 1073 preamp");
+    let mut processor = compile_pedal(&pedal, 48_000.0).expect("compile 1073 preamp");
+    processor.set_control("Gain", 0.5);
+    let wdf_output: Vec<_> = (0..52_800)
+        .map(|i| {
+            let x = 0.001 * (std::f64::consts::TAU * 1_000.0 * i as f64 / 48_000.0).sin();
+            processor.process(x)
+        })
+        .collect();
+    let wdf_amp = metrics::single_bin_amplitude(&wdf_output[48_000..], 1_000.0, 48_000.0);
+    let spice_amp = spice_ac_output(&assembled_spice_deck().expect("stage SPICE decks"));
+    eprintln!("1073 assembled WDF={wdf_amp:.9} V SPICE={spice_amp:.9} V");
+    assert!(
+        (0.8..=1.25).contains(&(wdf_amp / spice_amp)),
+        "assembled 1073 level ratio {} outside ±2 dB",
+        wdf_amp / spice_amp
+    );
+}
 
 fn assembly_sine_amplitude(processor: &mut dyn PedalProcessor) -> f64 {
     let output: Vec<_> = (0..4_800)
@@ -127,8 +259,8 @@ fn transformer_turns_ratios_affect_preamp_level() {
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(stage_kinds(&normal), ["wdf", "mna", "blockwise", "wdf"]);
-    assert_eq!(stage_kinds(&high), ["wdf", "mna", "blockwise", "wdf"]);
+    assert_eq!(stage_kinds(&normal), ["wdf", "mna", "mna", "wdf"]);
+    assert_eq!(stage_kinds(&high), ["wdf", "mna", "mna", "wdf"]);
     let transformer_amplitude = |processor: &mut pedalkernel_rt::processor::CompiledPedal| {
         let pedalkernel_rt::processor::Stage::Wdf(wdf) = &mut processor.stages[0] else {
             unreachable!("input transformer must be first")
@@ -156,8 +288,8 @@ fn transformer_turns_ratios_affect_preamp_level() {
         "transformer(4:1, NEVE-1073-OUTPUT)",
     );
     assert_ne!(source, alternate_output);
-    let mut output_ratio = compile_pedal(&parse(&alternate_output), 48_000.0)
-        .expect("compile 4:1 output transformer");
+    let mut output_ratio =
+        compile_pedal(&parse(&alternate_output), 48_000.0).expect("compile 4:1 output transformer");
     let output_ratio_amp = assembly_sine_amplitude(&mut output_ratio);
     eprintln!("output turns 2:1 -> {normal_amp:.9} V; 4:1 -> {output_ratio_amp:.9} V");
     eprintln!("input turns 1:2 -> {normal_amp:.9} V; 1:8 -> {high_amp:.9} V");

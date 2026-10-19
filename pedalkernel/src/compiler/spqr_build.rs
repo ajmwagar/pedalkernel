@@ -691,7 +691,21 @@ pub fn compile_via_spqr_with_options(
         if group.has_feedback() {
             // ── Blockwise check for feedback groups (e.g. ladder with resonance)
             let group_edges = group.all_edges();
-            if !options.skip_blockwise {
+            let terminal_transformer = group_edges.iter().copied().find(|&eidx| {
+                let comp = &graph.components[graph.edges[eidx].comp_idx];
+                comp.kind.transformer_config().is_some()
+                    && graph.node_names.get(&format!("{}.c", comp.id)) == Some(&graph.out_node)
+                    && graph.node_names.get(&format!("{}.d", comp.id)) == Some(&graph.gnd_node)
+                    && graph.node_names.get(&format!("{}.b", comp.id)) == Some(&graph.gnd_node)
+            });
+            let bjt_count = group_edges
+                .iter()
+                .filter(|&&eidx| graph.components[graph.edges[eidx].comp_idx].kind.is_bjt())
+                .map(|&eidx| graph.edges[eidx].comp_idx)
+                .collect::<std::collections::HashSet<_>>()
+                .len();
+            let split_output_iron = terminal_transformer.filter(|_| bjt_count >= 2);
+            if !options.skip_blockwise && split_output_iron.is_none() {
                 // A grounded output transformer may share the amplifier's
                 // feedback flow group even though its secondary terminates at
                 // the global output. Blockwise only models its active blocks
@@ -796,6 +810,9 @@ pub fn compile_via_spqr_with_options(
             // byte-identical. Analysis + disposition are recorded on
             // `CompiledPedal::boundary_loads` for dashboards, fused or not.
             let mut build_edges = group.all_edges();
+            if let Some(eidx) = split_output_iron {
+                build_edges.retain(|&edge| edge != eidx);
+            }
             let boundary_analysis = super::boundary_load::analyze_trailing_output_load(
                 gi,
                 &feedback_groups,
@@ -842,21 +859,22 @@ pub fn compile_via_spqr_with_options(
             }
             // Refresh the stage label / comp ids so the fused stage owns the
             // load components (stage_comp_ids drives later stage lookups).
-            let (group_label, group_comp_ids) = if fused_output_group.is_some() {
-                let mut names: Vec<String> = build_edges
-                    .iter()
-                    .map(|&eidx| graph.components[graph.edges[eidx].comp_idx].id.clone())
-                    .collect();
-                names.sort();
-                names.dedup();
-                #[cfg(debug_assertions)]
-                let label = names.join(",");
-                #[cfg(not(debug_assertions))]
-                let label = String::new();
-                (label, names)
-            } else {
-                (group_label, group_comp_ids)
-            };
+            let (group_label, group_comp_ids) =
+                if fused_output_group.is_some() || split_output_iron.is_some() {
+                    let mut names: Vec<String> = build_edges
+                        .iter()
+                        .map(|&eidx| graph.components[graph.edges[eidx].comp_idx].id.clone())
+                        .collect();
+                    names.sort();
+                    names.dedup();
+                    #[cfg(debug_assertions)]
+                    let label = names.join(",");
+                    #[cfg(not(debug_assertions))]
+                    let label = String::new();
+                    (label, names)
+                } else {
+                    (group_label, group_comp_ids)
+                };
 
             let mut built = build_rigid_from_group_with_hints(
                 build_edges,
@@ -1123,6 +1141,21 @@ pub fn compile_via_spqr_with_options(
                 is_bypass,
                 group_comp_ids.clone()
             );
+            if let Some(eidx) = split_output_iron {
+                let id = graph.components[graph.edges[eidx].comp_idx].id.clone();
+                let stage =
+                    build_passive_rtype_stage(&[eidx], &graph, sample_rate, &bias_node_voltages)
+                        .ok_or_else(|| {
+                            format!("Group {gi}: output transformer {id} could not be lowered")
+                        })?;
+                push_stage!(
+                    BuiltStage::Wdf(stage),
+                    group_flow_distances[gi].saturating_add(1),
+                    id.clone(),
+                    false,
+                    vec![id]
+                );
+            }
 
             // Output-load fusion: the trailing `{Cout, RL}` group was already
             // built as its own passive stage (non-feedback groups build
