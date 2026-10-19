@@ -1,0 +1,102 @@
+{{ define "main" }}
+{{ $examples := sort (partial "catalog/walk.html" "pedalkernel/examples") }}
+{{ $fixtures := sort (partial "catalog/walk.html" "pedalkernel-validate/circuits") }}
+{{ $accuracy := site.Data.accuracy }}
+<div class="catalog">
+  <header class="catalog-hero">
+    <p class="catalog-kicker">Source-backed circuit index</p>
+    <h1>{{ .Title }}</h1>
+    <p>{{ .Description }}</p>
+    <div class="catalog-counts">
+      <span><strong>{{ len $examples }}</strong> public models</span>
+      <span><strong>{{ len $fixtures }}</strong> validation fixtures</span>
+      <span>SPICE snapshot <strong>{{ $accuracy.run_timestamp }}</strong></span>
+    </div>
+  </header>
+
+  <div class="catalog-intro prose">{{ .Content }}</div>
+
+  <label class="catalog-search-label" for="catalog-search">Find a circuit</label>
+  <input id="catalog-search" class="catalog-search" type="search" placeholder="Name, family, or file path" autocomplete="off" aria-controls="catalog-models catalog-fixtures">
+  <p id="catalog-search-count" class="catalog-search-count" aria-live="polite"></p>
+
+  <section id="catalog-models" class="catalog-section">
+    <h2>Public models <span>{{ len $examples }}</span></h2>
+    <p class="catalog-section-note">PK source means a DSL model exists; runnability and fidelity vary by circuit. All entries below currently lack a published full-circuit SPICE gate, qualified neural student, and listening sample.</p>
+    <div class="catalog-grid">
+      {{ range $examples }}
+        {{ $path := . }}
+        {{ $rel := strings.TrimPrefix "pedalkernel/examples/" $path }}
+        {{ $parts := split $rel "/" }}
+        {{ $family := index $parts 0 }}
+        {{ $name := replaceRE "\\.pedal$" "" (index $parts (sub (len $parts) 1)) | humanize }}
+        <article class="catalog-card" data-search="{{ lower (printf "%s %s %s" $name $family $rel) }}">
+          <div class="catalog-card-top"><span class="catalog-family">{{ $family }}</span><span class="catalog-status catalog-source">PK model</span></div>
+          <h3>{{ $name }}</h3>
+          <code>{{ $rel }}</code>
+          <p class="catalog-card-meta">SPICE: full circuit unverified<br>Neural: no qualified student<br>Audio: no published sample</p>
+          <a href="https://github.com/ajmwagar/pedalkernel/blob/main/{{ $path }}">View .pedal source →</a>
+        </article>
+      {{ end }}
+    </div>
+  </section>
+
+  <section id="catalog-fixtures" class="catalog-section">
+    <h2>SPICE validation fixtures <span>{{ len $fixtures }}</span></h2>
+    <p class="catalog-section-note">Each result refers only to the tested fixture and signals in the committed snapshot. “Not scored” means the fixture has no matching entry in that report.</p>
+    <div class="catalog-grid">
+      {{ range $fixtures }}
+        {{ $path := . }}
+        {{ $rel := strings.TrimPrefix "pedalkernel-validate/circuits/" $path }}
+        {{ $parts := split $rel "/" }}
+        {{ $family := index $parts 0 }}
+        {{ $test := replaceRE "\\.pedal$" "" (index $parts (sub (len $parts) 1)) }}
+        {{ $prefix := printf "%s/%s/" $family $test }}
+        {{ $passed := 0 }}{{ $failed := 0 }}
+        {{ range $key, $result := $accuracy.circuits }}
+          {{ if strings.HasPrefix $key $prefix }}
+            {{ if $result.passed }}{{ $passed = add $passed 1 }}{{ else }}{{ $failed = add $failed 1 }}{{ end }}
+          {{ end }}
+        {{ end }}
+        {{ $scored := add $passed $failed }}
+        <article class="catalog-card" data-search="{{ lower (printf "%s %s %s" $test $family $rel) }}">
+          <div class="catalog-card-top"><span class="catalog-family">{{ $family }}</span>
+            {{ if gt $failed 0 }}<span class="catalog-status catalog-gap">{{ $failed }} failing</span>
+            {{ else if gt $scored 0 }}<span class="catalog-status catalog-pass">{{ $passed }} passing</span>
+            {{ else }}<span class="catalog-status">Not scored</span>{{ end }}
+          </div>
+          <h3>{{ $test | humanize }}</h3>
+          <code>{{ $rel }}</code>
+          <p class="catalog-card-meta">{{ if gt $scored 0 }}{{ $passed }}/{{ $scored }} tested signals pass{{ else }}No result in the published SPICE snapshot{{ end }}<br>Neural: no qualified student</p>
+          <a href="https://github.com/ajmwagar/pedalkernel/blob/main/{{ $path }}">View fixture →</a>
+        </article>
+      {{ end }}
+    </div>
+  </section>
+
+  <section class="catalog-section catalog-roadmap">
+    <h2>Hardware and model gaps</h2>
+    <div class="catalog-roadmap-grid">
+      <article><h3>Ibanez TS9</h3><p>Measured hardware captures exist at one noon-control setting. An independently qualified, complete hardware-to-model match remains open; the TS-808 clipper fixture covers only a stage.</p><a href="https://github.com/ajmwagar/pedalkernel/tree/main/hardware-goldens/ts9_noon">Hardware captures →</a></article>
+      <article><h3>Roland TR-808 bass drum</h3><p>The public kick model is simplified. A separate 500 ms PK/SPICE comparison covers the resonator body only and shows a decay gap. Click, pitch sweep, and the complete DrummerBoy voice are outside this comparison; it has no published neural pass.</p><a href="https://github.com/ajmwagar/pedalkernel/blob/main/pedalkernel-validate/docs/three-way-learned-audio.md">Comparison scope →</a></article>
+      <article><h3>Roland TR-808 snare</h3><p>The public model covers a simplified tonal path. The noise/snappy path and faithful branch summing still need conversion and qualification.</p><a href="{{ "/book/circuit-provenance/" | relURL }}">Model limitations →</a></article>
+      <article><h3>Neural circuit surrogates</h3><p>The separate Neural808 work has experimental teacher/student pilots. This public catalog marks no full pedal or drum model as neural-qualified until held-out PK and independent SPICE comparisons are published.</p><a href="{{ "/book/validation/" | relURL }}">Validation method →</a></article>
+    </div>
+  </section>
+</div>
+<script>
+  const catalogSearch = document.getElementById('catalog-search');
+  const catalogCount = document.getElementById('catalog-search-count');
+  const catalogCards = [...document.querySelectorAll('.catalog-card')];
+  catalogSearch.addEventListener('input', () => {
+    const query = catalogSearch.value.trim().toLocaleLowerCase();
+    let visible = 0;
+    for (const card of catalogCards) {
+      const show = card.dataset.search.includes(query);
+      card.hidden = !show;
+      if (show) visible++;
+    }
+    catalogCount.textContent = query ? `${visible} of ${catalogCards.length} circuits shown` : '';
+  });
+</script>
+{{ end }}

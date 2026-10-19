@@ -1,0 +1,13 @@
+{{- $root := . -}}
+{{- $files := slice -}}
+{{- range readDir $root -}}
+  {{- $path := printf "%s/%s" $root .Name -}}
+  {{- if .IsDir -}}
+    {{- range partial "catalog/walk.html" $path -}}
+      {{- $files = append . $files -}}
+    {{- end -}}
+  {{- else if strings.HasSuffix .Name ".pedal" -}}
+    {{- $files = append $path $files -}}
+  {{- end -}}
+{{- end -}}
+{{- return $files -}}

@@ -29,6 +29,10 @@ enableRobotsTXT = true
     url = "/accuracy/"
     weight = 15
   [[menu.main]]
+    name = "Circuits"
+    url = "/circuits/"
+    weight = 14
+  [[menu.main]]
     name = "Dynamics"
     url = "/dynamics/"
     weight = 17
