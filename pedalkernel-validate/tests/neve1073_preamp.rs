@@ -4,6 +4,7 @@
 //! assembly's wiring and runtime behavior; it does not claim analog parity.
 
 use pedalkernel::compiler::{compile_pedal, compile_pedal_with_options, CompileOptions};
+use pedalkernel::dsl::Pin;
 use pedalkernel::dsl_expand::parse_and_expand_pedal_file;
 use pedalkernel::PedalProcessor;
 use pedalkernel_validate::metrics;
@@ -36,6 +37,16 @@ fn preamp_assembly_compiles_and_passes_finite_audio() {
     }
     let pedal = parse_and_expand_pedal_file(&path).expect("expand 1073 preamp");
     assert!(pedal.uses.is_empty(), "all subcircuits must be resolved");
+    assert!(
+        pedal.nets.iter().all(|net| {
+            !matches!(net.from, Pin::SubcircuitPort { .. })
+                && net
+                    .to
+                    .iter()
+                    .all(|pin| !matches!(pin, Pin::SubcircuitPort { .. }))
+        }),
+        "file-use expansion left unresolved ports"
+    );
     for id in [
         "micamp.T1",
         "micamp.T2",
