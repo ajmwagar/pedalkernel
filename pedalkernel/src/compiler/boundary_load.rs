@@ -1579,7 +1579,7 @@ mod tests {
                 VOL.b -> gnd
             }
             controls {
-                VOL.position -> "Volume" [1.0, 0.0] = 0.5
+                VOL.position -> "Volume" [0.0, 1.0] = 0.5
             }
         }"#;
 
@@ -2643,8 +2643,9 @@ mod tests {
             rms_at.push((v, (acc / n as f64).sqrt()));
         }
 
-        // Monotonic increasing (control range [1.0, 0.0]: higher app value →
-        // wiper toward the track top → louder), with real authority.
+        // Monotonic increasing (control range [0.0, 1.0]: higher app value →
+        // position increases → R(w→b) = taper(position)·max_R grows → wiper
+        // toward the track top (a) → louder), with real authority.
         for w in rms_at.windows(2) {
             let (v0, r0) = w[0];
             let (v1, r1) = w[1];

@@ -1543,6 +1543,17 @@ pub struct WdfStage {
     /// coupling network still needs the absolute device node voltage so its
     /// uncharged-cap startup transient matches the SPICE UIC harness.
     pub output_bias: crate::Wave,
+    /// Absolute DC voltage added to the stage input before processing.
+    ///
+    /// Zero for almost every stage (the audio domain is virtual-ground
+    /// referenced). Set for a ground-referenced clip diode driven from a
+    /// single-supply op-amp sitting at vbias: the diode's DC conduction
+    /// (drive DC through the series resistor into diodes returned to real
+    /// ground) only exists if the root sees AC + vbias, not AC alone.
+    /// Paired with `output_bias = -V_clip_dc` so downstream stages still
+    /// receive the AC component (the physical coupling cap's job).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub input_dc_offset: crate::Wave,
     /// Source-leg component used to estimate FET source AC voltage.
     ///
     /// FET gate drive is externally controlled, but physical Vgs is
@@ -1823,6 +1834,7 @@ impl WdfStage {
             is_source_follower: false,
             prev_source_voltage: 0.0,
             output_bias: 0.0,
+            input_dc_offset: 0.0,
             fet_source_probe: None,
             signal_flow_distance: 0,
             #[cfg(debug_assertions)]
@@ -2067,7 +2079,8 @@ impl WdfStage {
     #[inline]
     pub fn process(&mut self, input: crate::Wave) -> crate::Wave {
         // Apply inter-stage transformer voltage gain (1.0 when no transformer).
-        let input = input * self.transformer_gain;
+        // input_dc_offset is zero except for DC-biased ground-clip stages.
+        let input = input * self.transformer_gain + self.input_dc_offset;
         self.ensure_passive_rtype_child_runtime_states();
 
         // ── OpAmp WDF adaptor path (V_neg = V+ constraint scattering) ──
@@ -7920,6 +7933,14 @@ impl MultiNlStage {
             s.push_str(&format!("{:+.4}", v));
         }
         s.push_str("]\n");
+        s.push_str(&format!(
+            "  dc_bias={:?} supply={:.3} inj_node={} out_node={}\n",
+            self.dc_bias, self.supply_voltage, self.injection_node_id, self.output_node_id
+        ));
+        s.push_str(&format!(
+            "  extract_coeffs={:?} extract_vs={:.4} vcc_bias_all={:?}\n",
+            self.extract_coeffs, self.extract_vs, self.vcc_bias_all
+        ));
         s
     }
 

@@ -394,7 +394,7 @@ Nets describe how component pins connect. Each net is `<from> -> <to1>, <to2>, .
 
 Two-terminal components (resistors, capacitors, inductors, diodes) have pins `a` and `b`. Potentiometers have pins `a` and `b` (2-terminal variable resistor), or `a`, `w` (wiper), and `b` (3-terminal pot for crossfade/blend). Transistors have `base`, `collector`, `emitter`. JFETs have `gate`, `drain`, `source`. Op-amps have `pos`, `neg`, `out`. LFOs and envelope followers have `out` (modulation output) which connects to modulation inputs like `<jfet>.vgs` or `<photocoupler>.led`.
 
-**3-terminal pots:** When a pot uses the `.w` (wiper) pin in nets, it is modeled as two linked variable resistors sharing the wiper node. As position increases, R(a→w) increases and R(w→b) decreases, maintaining R(a→w) + R(w→b) = max_R. This enables crossfade/blend topologies where signals connect to both `.a` and `.b` with the output taken from `.w`.
+**3-terminal pots:** When a pot uses the `.w` (wiper) pin in nets, it is modeled as two linked variable resistors sharing the wiper node. As position increases (clockwise rotation), R(w→b) = taper(position)·max_R increases and R(a→w) = (1 − taper(position))·max_R decreases, maintaining R(a→w) + R(w→b) = max_R. A volume divider (signal into `.a`, `.b` to ground, output at `.w`) therefore passes taper(position) of the input: an audio-taper pot at noon passes 9.1% (−20 dB). This enables crossfade/blend topologies where signals connect to both `.a` and `.b` with the output taken from `.w`.
 
 ```
 in -> C1.a                       # input to capacitor pin a

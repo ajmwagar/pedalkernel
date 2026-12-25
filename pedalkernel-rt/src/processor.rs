@@ -2141,7 +2141,14 @@ impl CompiledPedal {
                             }
                         }
                     }
-                    mnl.update_supply_voltage(voltage);
+                    // Scale proportionally to the primary supply change:
+                    // a stage built on a derived/named rail (diode-fed
+                    // vrail at 8.81 V, B+ at 275 V) must keep its rail
+                    // voltage, not be reset to the primary supply.
+                    if prev_voltage.abs() > 0.0 {
+                        let scaled = mnl.supply_voltage * (voltage / prev_voltage);
+                        mnl.update_supply_voltage(scaled);
+                    }
                 }
                 _ => {}
             }
@@ -3253,20 +3260,66 @@ impl CompiledPedal {
         s.push_str(&format!("Stages: {} total\n", self.stages.len()));
         s.push_str("───────────────────────────────────────────────────────────────────────────\n");
         for (i, stage) in self.stages.iter().enumerate() {
+            s.push_str(&format!(
+                "\n[Stage {} flow={:?} bypass_serial={}]\n",
+                i,
+                stage.flow_order(),
+                stage.bypass_serial()
+            ));
             match stage {
                 Stage::Wdf(wdf) => {
-                    s.push_str(&format!("\n[Stage {} (WDF)]\n", i));
+                    s.push_str(&format!("[Stage {} (WDF)]\n", i));
                     s.push_str(&wdf.debug_dump());
                     s.push('\n');
                 }
                 Stage::MultiNl(mnl) => {
                     s.push_str(&format!("\n[Stage {} (MultiNL)] {}\n", i, mnl.debug_dump()));
                 }
-                Stage::Iir(_) => {
-                    s.push_str(&format!("\n[Stage {} (IIR)]\n", i));
+                Stage::Iir(iir) => {
+                    s.push_str(&format!(
+                        "\n[Stage {} (IIR)] b={:?} a={:?} dc_gain={:.4} table={} pots={:?}\n",
+                        i,
+                        iir.iir.b_coeffs,
+                        iir.iir.a_coeffs,
+                        iir.iir.dc_gain(),
+                        iir.biquad_table.is_some(),
+                        iir.pot_bindings
+                            .iter()
+                            .map(|p| format!(
+                                "{} pos={:.3} role={:?} max_r={:.0} fixed={:.0} ri={:.0} fb_r={:.0} noninv={}",
+                                p.comp_id, p.position, p.role, p.max_r, p.fixed_series_r, p.ri,
+                                p.feedback_r, p.non_inverting
+                            ))
+                            .collect::<Vec<_>>()
+                    ));
                 }
-                Stage::StateSpace(_) => {
-                    s.push_str(&format!("\n[Stage {} (StateSpace)]\n", i));
+                Stage::StateSpace(ss) => {
+                    let bmax = ss
+                        .ss
+                        .b_vector
+                        .iter()
+                        .fold(0.0f64, |a, v| a.max((*v as f64).abs()));
+                    let cmax = ss
+                        .ss
+                        .c_vector
+                        .iter()
+                        .fold(0.0f64, |a, v| a.max((*v as f64).abs()));
+                    s.push_str(&format!(
+                        "\n[Stage {} (StateSpace)] n_states={} |b|max={:.4e} |c|max={:.4e} d={:.4e} A={:?} pots={:?}\n",
+                        i,
+                        ss.ss.n_states,
+                        bmax,
+                        cmax,
+                        ss.ss.d_feedthrough,
+                        &ss.ss.a_matrix[..ss.ss.a_matrix.len().min(9)],
+                        ss.pot_bindings
+                            .iter()
+                            .map(|p| format!(
+                                "{} pos={:.3} g={:.4e} comp={}",
+                                p.comp_id, p.position, p.conductance, p.complement
+                            ))
+                            .collect::<Vec<_>>()
+                    ));
                 }
                 Stage::BlackFeedback(_) => {
                     s.push_str(&format!("\n[Stage {} (BlackFeedback)]\n", i));
@@ -4017,7 +4070,13 @@ impl PedalProcessor for CompiledPedal {
                         _ => {}
                     },
                     Stage::MultiNl(mnl) => {
-                        mnl.update_supply_voltage(sagged_voltage);
+                        // Proportional scale, as in set_supply_voltage:
+                        // derived/named-rail stages keep their rail ratio.
+                        if prev_supply_voltage.abs() > 0.0 {
+                            let scaled =
+                                mnl.supply_voltage * (sagged_voltage / prev_supply_voltage);
+                            mnl.update_supply_voltage(scaled);
+                        }
                     }
                     _ => {}
                 }

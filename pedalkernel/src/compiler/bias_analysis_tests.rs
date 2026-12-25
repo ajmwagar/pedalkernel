@@ -478,3 +478,120 @@ fn sd1_legend_audio_with_bias_bypass() {
     eprintln!("SD-1 with bias bypass: peak={peak:.4}V");
     assert!(peak > 0.001, "SD-1 should produce audio: {peak:.4}V");
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Derived supply rails + DC-biased ground clip (SOOT qualification)
+//
+// Single-supply pedal authored as drawn: 9V -> schottky -> vrail (100uF
+// bypass), vrail -> 100k/100k divider -> vbias, op-amp pos biased at
+// vbias, clip diodes returned to TRUE ground through a 1k series
+// resistor. Before the fix this compiled dead (~-82 dB): vrail/vbias
+// were ordinary signal nets, the feed diode and bypass cap became serial
+// audio stages, and the bias divider was claimed into an active group.
+// ═══════════════════════════════════════════════════════════════════════════
+
+const SINGLE_SUPPLY_CLIP: &str = r#"
+    pedal "single-supply clip" { supply 9V
+        components {
+            C1: cap(22n)
+            R1: resistor(1M)
+            R6: resistor(1k)
+            R2: resistor(1M)
+            U1: opamp(tl071)
+            R3: resistor(560)
+            C2: cap(4.7u)
+            Distortion: pot(100k, a)
+            R4: resistor(1k)
+            D1: diode(silicon)
+            D2: diode(silicon)
+            C7: cap(4.7u)
+            Volume: pot(100k, a)
+            D3: diode(schottky)
+            R11: resistor(100k)
+            R12: resistor(100k)
+            C11: cap(100u)
+            C12: cap(1u)
+        }
+        nets {
+            in -> C1.a, R1.a
+            R1.b -> gnd
+            C1.b -> R6.a
+            R6.b -> U1.pos, R2.a
+            R2.b -> vbias
+            U1.neg -> R3.a, Distortion.a
+            R3.b -> C2.a
+            C2.b -> gnd
+            Distortion.b -> U1.out
+            U1.out -> R4.a
+            R4.b -> D1.b, D2.a, C7.a
+            D1.a -> gnd
+            D2.b -> gnd
+            C7.b -> Volume.a
+            Volume.w -> out
+            Volume.b -> gnd
+            vcc -> D3.a
+            D3.b -> vrail, R11.a, C11.a
+            C11.b -> gnd
+            R11.b -> vbias, R12.a, C12.a
+            R12.b -> gnd
+            C12.b -> gnd
+        }
+        controls {
+            Distortion.position -> "Distortion" [0.0, 1.0] = 0.5
+            Volume.position -> "Volume" [0.0, 1.0] = 0.5
+        }
+    }"#;
+
+#[test]
+fn derived_rail_promoted_divider_junction_not() {
+    let pedal = crate::dsl::parse_pedal_file(SINGLE_SUPPLY_CLIP).expect("parse");
+    let graph = CircuitGraph::from_pedal(&pedal);
+    let vrail = graph.node_names["vrail"];
+    let vbias = graph.node_names["vbias"];
+    assert!(
+        graph.supply_nodes.contains(&vrail),
+        "diode-fed bypassed vrail must be promoted to a supply node"
+    );
+    let va = graph.supply_voltages[&vrail];
+    assert!(
+        (8.6..=8.95).contains(&va),
+        "vrail voltage should be 9V - schottky Vf, got {va}"
+    );
+    assert!(
+        !graph.supply_nodes.contains(&vbias),
+        "divider junction vbias must not be promoted at rail voltage"
+    );
+    // Absolute operating point: vbias at half the derived rail.
+    let dc = super::bias::absolute_node_dc_voltages(&graph, 9.0);
+    let vb = dc[&vbias];
+    assert!(
+        (vb - va / 2.0).abs() < 0.05,
+        "vbias should solve to VA/2 = {:.3}, got {vb:.3}",
+        va / 2.0
+    );
+}
+
+#[test]
+fn single_supply_clip_conducts_at_idle_and_stays_alive() {
+    // ngspice oracle for this topology class: diodes conduct ~3.8 mA DC,
+    // clip node ~0.65 V, output saturates in the mV range at noon volume
+    // instead of the hundreds of mV a virtual-ground clipper produces.
+    let pedal = crate::dsl::parse_pedal_file(SINGLE_SUPPLY_CLIP).expect("parse");
+    let mut compiled = compile_via_spqr(&pedal, SR).expect("compile");
+    let mut peak = 0.0f64;
+    for n in 0..48_000usize {
+        let x = 0.1 * (std::f64::consts::TAU * 1000.0 * n as f64 / SR).sin();
+        let y = compiled.process(x);
+        if n >= 24_000 {
+            peak = peak.max(y.abs());
+        }
+    }
+    assert!(
+        peak > 0.0005,
+        "output must be alive (was ~8 uV dead), peak {peak}"
+    );
+    assert!(
+        peak < 0.05,
+        "DC diode conduction must shunt the output to mV range, peak {peak}"
+    );
+}

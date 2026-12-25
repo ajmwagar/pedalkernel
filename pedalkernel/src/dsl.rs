@@ -3889,15 +3889,23 @@ mod tests {
         assert!((PotTaper::B.apply(1.0) - 1.0).abs() < 1e-9);
 
         // Audio (A): slow start, fast end
-        // Using (10^x - 1)/9 formula: at 50% gives ~24% resistance
-        let a_mid = PotTaper::A.apply(0.5);
-        assert!(a_mid > 0.2 && a_mid < 0.3, "A taper at 50% should be ~24%");
-        assert!((PotTaper::A.apply(0.0) - 0.0).abs() < 1e-9);
-        assert!((PotTaper::A.apply(1.0) - 1.0).abs() < 1e-9);
+        // Two-decade law (10^(2x) - 1)/99: at 50% gives ~9.1% resistance
+        // (a volume divider at noon is -20 dB, matching real A-taper pots
+        // and the ngspice qualification decks).
+        for (x, want) in [
+            (0.0, 0.0),
+            (0.25, 0.0217),
+            (0.5, 0.0909),
+            (0.75, 0.3093),
+            (1.0, 1.0),
+        ] {
+            let got = PotTaper::A.apply(x);
+            assert!((got - want).abs() < 1e-3, "A taper at {x}: {got} vs {want}");
+        }
 
         // Reverse log (C): fast start, slow end (inverse of A)
         let c_mid = PotTaper::C.apply(0.5);
-        assert!(c_mid > 0.7 && c_mid < 0.8, "C taper at 50% should be ~76%");
+        assert!(c_mid > 0.9 && c_mid < 0.92, "C taper at 50% should be ~91%");
         assert!((PotTaper::C.apply(0.0) - 0.0).abs() < 1e-9);
         assert!((PotTaper::C.apply(1.0) - 1.0).abs() < 1e-9);
 

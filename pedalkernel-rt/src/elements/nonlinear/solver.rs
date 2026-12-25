@@ -772,28 +772,96 @@ pub fn multi_port_nr_solve_into(
             break;
         }
 
-        // Apply damped Newton step: v -= alpha * delta
+        // Globalized Newton step: Armijo backtracking line search on the
+        // residual norm, mirroring multi_port_nr_solve_grouped_into.
+        //
+        // The previous step (halve dv once if |dv| > 5) 2-cycles on devices
+        // with flat saturation regions: a JFET in saturation has
+        // di/dv ~ 0, so J ~ -1 and the full Newton step jumps from
+        // v > vov to v = known_a - Rp*Ids_sat (large negative), then back
+        // to the positive clamp, never converging; the solver exited at
+        // max_iter on whichever rail phase it landed (SOOT JFET stage:
+        // 24.6 V peak on a 9 V rail at 5.5-8.2 kHz, where gate slew
+        // pushed the warm start into saturation). Backtracking on
+        // ||F|| guarantees monotone residual decrease across accepted
+        // steps and lands in the triode root instead.
+        #[cfg(feature = "fault-injection")]
+        let skip_damp = crate::fault_injection::is_active(
+            crate::fault_injection::Fault::DisableStepDamping,
+        );
+        #[cfg(not(feature = "fault-injection"))]
+        let skip_damp = false;
+        if ws.v_trial.len() < n_nl {
+            ws.v_trial.resize(n_nl, 0.0);
+        }
+        if ws.ls_currents.len() < n_nl {
+            ws.ls_currents.resize(n_nl, 0.0);
+        }
+        const LS_C: crate::Wave = 1e-4;
+        const LS_MAX_BACKTRACKS: u32 = 10;
+        let f_norm = max_f;
+        let mut lambda = 1.0 as crate::Wave;
+        let mut accepted = false;
         let mut max_dv = 0.0 as crate::Wave;
+        let mut bt_clamped_any = false;
+        for _bt in 0..=LS_MAX_BACKTRACKS {
+            let mut bt_max_dv = 0.0 as crate::Wave;
+            let mut bt_clamped = false;
+            for i in 0..n_nl {
+                let raw = v_guess[i] - lambda * ws.rhs[i];
+                let (lo, hi) = devices[i].v_clamp();
+                let clamped = raw.clamp(lo, hi);
+                if clamped != raw {
+                    bt_clamped = true;
+                }
+                ws.v_trial[i] = clamped;
+                bt_max_dv = bt_max_dv.max((clamped - v_guess[i]).abs());
+            }
+            if skip_damp {
+                accepted = true;
+                max_dv = bt_max_dv;
+                bt_clamped_any = bt_clamped;
+                break;
+            }
+            for i in 0..n_nl {
+                ws.ls_currents[i] = devices[i].iv(ws.v_trial[i]).0;
+            }
+            let mut trial_norm = 0.0 as crate::Wave;
+            let mut trial_finite = true;
+            for i in 0..n_nl {
+                let mut fi =
+                    known_a[i] - ws.v_trial[i] - port_resistances[i] * ws.ls_currents[i];
+                for j in 0..n_nl {
+                    fi += s_nl[i * n_nl + j]
+                        * (ws.v_trial[j] - port_resistances[j] * ws.ls_currents[j]);
+                }
+                if !fi.is_finite() {
+                    trial_finite = false;
+                    break;
+                }
+                trial_norm = trial_norm.max(fi.abs());
+            }
+            if trial_finite && trial_norm < (1.0 - LS_C * lambda) * f_norm {
+                accepted = true;
+                max_dv = bt_max_dv;
+                bt_clamped_any = bt_clamped;
+                break;
+            }
+            lambda *= 0.5;
+        }
+        // Commit the accepted trial, or the smallest damped step if the
+        // line search exhausted (still progress; next iteration re-assesses).
         for i in 0..n_nl {
-            let mut dv = ws.rhs[i];
-            #[cfg(feature = "fault-injection")]
-            let skip_damp = crate::fault_injection::is_active(
-                crate::fault_injection::Fault::DisableStepDamping,
-            );
-            #[cfg(not(feature = "fault-injection"))]
-            let skip_damp = false;
-            if dv.abs() > 5.0 && !skip_damp {
-                dv *= 0.5;
-                step_limited = true;
+            if ws.v_trial[i].is_finite() {
+                max_dv = max_dv.max((ws.v_trial[i] - v_guess[i]).abs());
+                v_guess[i] = ws.v_trial[i];
             }
-            v_guess[i] -= dv;
-            let (lo, hi) = devices[i].v_clamp();
-            let clamped = v_guess[i].clamp(lo, hi);
-            if clamped != v_guess[i] {
-                clamp_hit = true;
-            }
-            v_guess[i] = clamped;
-            max_dv = max_dv.max(dv.abs());
+        }
+        if !accepted || lambda < 1.0 {
+            step_limited = true;
+        }
+        if bt_clamped_any {
+            clamp_hit = true;
         }
 
         if max_dv < tolerance {
@@ -3598,5 +3666,60 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod armijo_regression_tests {
+    use super::*;
+    use crate::elements::nonlinear::jfet::{JfetModel, JfetRoot};
+
+    /// Regression: flat-saturation device (JFET, di/dv ~ 0 in saturation)
+    /// with the warm start in saturation. The old halve-once damping
+    /// 2-cycled between v = known_a - Rp*Ids_sat and the +20 V clamp and
+    /// exited at max_iter unconverged (SOOT HF blow-up). Armijo
+    /// backtracking must converge to the triode root: residual ~ 0 and
+    /// port voltage inside the rails.
+    #[test]
+    fn nr_converges_from_saturation_warm_start() {
+        let model = JfetModel {
+            vto: -1.25,
+            beta: 1.0e-3,
+            lambda: 0.01,
+            gate_is: 1.0e-14,
+            n: 1.0,
+            rd: 0.0,
+            rs: 0.0,
+            cgs: 0.0,
+            cgd: 0.0,
+            is_n_channel: true,
+        };
+        let mut jfet = JfetRoot::new(model);
+        jfet.set_vgs(2.4); // vov = 3.65, Ids_sat ~ 13 mA
+        let devices: [&dyn NlDeviceIv; 1] = [&jfet];
+        let s_nl = [0.0];
+        let known_a = [8.81];
+        let port_resistances = [10_000.0];
+        // Warm start deep in saturation, as HF extrapolation produced.
+        let mut v_guess = [15.0];
+        let b = multi_port_nr_solve(
+            1,
+            &s_nl,
+            &known_a,
+            &port_resistances,
+            &devices,
+            &mut v_guess,
+            50,
+            1e-9,
+        );
+        let v = v_guess[0];
+        let (i, _) = jfet.iv(v);
+        let residual = (known_a[0] - v - port_resistances[0] * i).abs();
+        assert!(
+            residual < 1e-6,
+            "NR must converge: v={v} residual={residual}"
+        );
+        assert!(v.abs() < 9.0, "port voltage inside rails: v={v}");
+        assert!(b[0].abs() < 18.0, "reflected wave bounded: b={}", b[0]);
     }
 }

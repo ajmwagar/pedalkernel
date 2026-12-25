@@ -293,17 +293,29 @@ impl JfetRoot {
             return 0.0;
         }
 
-        let ids_int = if vds_int.abs() < vov {
+        // Odd-symmetric in Vds (reverse conduction mirrors forward, as in
+        // MosfetModel::ids). The previous form evaluated the triode
+        // polynomial at signed Vds but saturation at |Vds|, which is
+        // discontinuous at Vds = -vov (triode -3*Beta*vov^2 vs saturation
+        // +Beta*vov^2) and gives the WDF/NR constraint a second, spurious
+        // root at large negative port voltage: a = 2v + 2*Rp*Beta*vov^2.
+        // Warm-start extrapolation at HF slew landed on that root in the
+        // SOOT JFET stage (output peak 24.6 V on a 9 V rail, 5.5-8.2 kHz
+        // at high rotation). Odd symmetry keeps Ids continuous and
+        // monotonic in Vds, so the constraint root is unique.
+        let vds_abs = vds_int.abs();
+        let ids_mag = if vds_abs < vov {
             // Triode region:
-            // Ids = Beta × (2×vov×Vds - Vds²) × (1 + lambda×|Vds|)
+            // |Ids| = Beta × (2×vov×|Vds| - Vds²) × (1 + lambda×|Vds|)
             self.model.beta
-                * (2.0 * vov * vds_int - vds_int * vds_int)
-                * (1.0 + self.model.lambda * vds_int.abs())
+                * (2.0 * vov * vds_abs - vds_abs * vds_abs)
+                * (1.0 + self.model.lambda * vds_abs)
         } else {
             // Saturation region:
-            // Ids = Beta × vov² × (1 + lambda×|Vds|)
-            self.model.beta * vov * vov * (1.0 + self.model.lambda * vds_int.abs())
+            // |Ids| = Beta × vov² × (1 + lambda×|Vds|)
+            self.model.beta * vov * vov * (1.0 + self.model.lambda * vds_abs)
         };
+        let ids_int = ids_mag * vds_int.signum();
 
         // Convert back to external sign convention
         sign * ids_int
@@ -331,17 +343,20 @@ impl JfetRoot {
             return LEAKAGE_CONDUCTANCE;
         }
 
-        if vds_int.abs() < vov {
-            // Triode: product rule on f(v) = (2*vov*v - v²) * (1 + lambda*|v|)
-            let f = 2.0 * vov * vds_int - vds_int * vds_int;
-            let g = 1.0 + self.model.lambda * vds_int.abs();
-            let df = 2.0 * vov - 2.0 * vds_int;
-            let dg = self.model.lambda * if vds_int >= 0.0 { 1.0 } else { -1.0 };
-            self.model.beta * (df * g + f * dg)
+        // Derivative of the odd-symmetric law in drain_current(): always
+        // >= 0 (monotonic), matching MosfetModel::ids_vds_derivative.
+        let vds_abs = vds_int.abs();
+        if vds_abs < vov {
+            // Triode: d/dv [sign(v)*(2*vov*|v| - v²)*(1 + lambda*|v|)]
+            //        = (2*vov - 2*|v|)*(1 + lambda*|v|)
+            //          + (2*vov*|v| - v²)*lambda
+            let f = 2.0 * vov * vds_abs - vds_abs * vds_abs;
+            let g = 1.0 + self.model.lambda * vds_abs;
+            let df = 2.0 * vov - 2.0 * vds_abs;
+            self.model.beta * (df * g + f * self.model.lambda)
         } else {
-            // Saturation: d/dv [vov² * (1 + lambda*|v|)] = vov² * lambda * sign(v)
-            let dg = self.model.lambda * if vds_int >= 0.0 { 1.0 } else { -1.0 };
-            self.model.beta * vov * vov * dg
+            // Saturation: d/dv [sign(v)*vov²*(1 + lambda*|v|)] = vov²*lambda
+            self.model.beta * vov * vov * self.model.lambda
         }
     }
 
@@ -479,5 +494,60 @@ impl WdfRoot for JfetRoot {
         });
         self.prev_v = (a + b) * 0.5;
         b
+    }
+}
+
+#[cfg(test)]
+mod reverse_vds_tests {
+    use super::*;
+
+    fn test_model() -> JfetModel {
+        JfetModel {
+            vto: -1.25,
+            beta: 1.0e-3,
+            lambda: 0.01,
+            gate_is: 1.0e-14,
+            n: 1.0,
+            rd: 0.0,
+            rs: 0.0,
+            cgs: 0.0,
+            cgd: 0.0,
+            is_n_channel: true,
+        }
+    }
+
+    /// Regression: saturation used |Vds| while triode used signed Vds,
+    /// discontinuous at Vds=-vov (-3*Beta*vov^2 vs +Beta*vov^2) and
+    /// bistable under NR — warm-start extrapolation landed on the
+    /// spurious large-negative root (SOOT JFET stage, 24.6 V peak).
+    #[test]
+    fn reverse_vds_continuous_odd_and_monotonic() {
+        let mut jfet = JfetRoot::new(test_model());
+        jfet.set_vgs(1.0);
+        let vov = 1.0 - jfet.model.vto;
+        let eps = 1e-6;
+        let below = jfet.drain_current(-vov - eps);
+        let above = jfet.drain_current(-vov + eps);
+        assert!(
+            (below - above).abs() < 1e-6,
+            "Ids must be continuous at Vds=-vov: {below} vs {above}"
+        );
+        assert!(below < 0.0, "reverse Ids must be negative: {below}");
+        let mut prev = crate::Wave::NEG_INFINITY;
+        for i in -40..=40 {
+            let v = i as crate::Wave * 0.25;
+            let ids = jfet.drain_current(v);
+            assert!(ids >= prev, "Ids not monotonic at Vds={v}: {ids} < {prev}");
+            prev = ids;
+            let mirror = jfet.drain_current(-v);
+            assert!(
+                (ids + mirror).abs() < 1e-12,
+                "Ids must be odd in Vds at {v}: {ids} vs {mirror}"
+            );
+            assert!(
+                jfet.drain_current_derivative(v) >= 0.0,
+                "dIds/dVds must be >= 0 at Vds={v}"
+            );
+        }
     }
 }
