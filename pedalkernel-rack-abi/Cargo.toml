@@ -9,4 +9,4 @@ description = "Experimental C ABI for a future Rack module using PedalKernel"
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
-pedalkernel = { path = "../pedalkernel", default-features = false, features = ["std"] }
+pedalkernel = { path = "../pedalkernel", version = "0.1", default-features = false, features = ["std"] }

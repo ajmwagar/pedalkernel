@@ -14,8 +14,8 @@ license = "AGPL-3.0-or-later"
 anyhow = "1"
 isochrone = { git = "https://github.com/ajmwagar/isochrone", rev = "c12f470208873276f24d1de01c44f8a359d6d330" }
 isochrone-core = { git = "https://github.com/ajmwagar/isochrone", rev = "c12f470208873276f24d1de01c44f8a359d6d330" }
-pedalkernel-host-protocol = { path = "../pedalkernel-host-protocol" }
-pedalkernel-editor-surface = { path = "../pedalkernel-editor-surface" }
+pedalkernel-host-protocol = { path = "../pedalkernel-host-protocol", version = "0.1" }
+pedalkernel-editor-surface = { path = "../pedalkernel-editor-surface", version = "0.1" }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 unibus = { path = "../../unibus/crates/unibus" }
