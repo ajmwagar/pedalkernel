@@ -5,6 +5,11 @@ edition = "2021"
 description = "Headless macOS VST3 host controlled by Synesthesia"
 license = "AGPL-3.0-or-later"
 
+# Standalone workspace: excluded from the root workspace because the unibus
+# path dependencies below require a sibling checkout that CI/clean clones
+# do not have. Build with --manifest-path from the repo root.
+[workspace]
+
 [dependencies]
 anyhow = "1"
 isochrone = { git = "https://github.com/ajmwagar/isochrone", rev = "c12f470208873276f24d1de01c44f8a359d6d330" }

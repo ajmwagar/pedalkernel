@@ -75,7 +75,7 @@ Configure before discovery or loading. Every request has a caller-selected
 one active VST3 instance per process; run another process/port for isolation.
 
 ```sh
-cargo run -p pedalkernel-studio-host
+cargo run --manifest-path pedalkernel-studio-host/Cargo.toml
 printf '%s\n' \
   '{"request_id":"1","command":"configure","protocol":1,"session":{"id":"surge","sample_rate_hz":48000,"block_frames":128,"input_channels":0,"output_channels":2}}' \
   '{"request_id":"2","command":"discover"}' \
