@@ -6,7 +6,7 @@ description = "Control contract for the PedalKernel VST3 and remote DSP host"
 license = "AGPL-3.0-or-later"
 
 [dependencies]
-pedalkernel-editor-surface = { path = "../pedalkernel-editor-surface" }
+pedalkernel-editor-surface = { path = "../pedalkernel-editor-surface", version = "0.1" }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 

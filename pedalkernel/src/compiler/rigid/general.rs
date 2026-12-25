@@ -185,10 +185,29 @@ fn build_general_mna_from_edges_inner(
     )?;
     let n_nl = nl_terminals.len();
 
-    // Step 3: Check VCC, build MNA, stamp passives
-    let needs_vcc_port = check_vcc_needed(all_edges, &nl_terminals, graph);
-    if needs_vcc_port && !node_set.contains(&graph.vcc_node) {
-        node_set.push(graph.vcc_node);
+    // Step 3: Check rail, build MNA, stamp passives.
+    //
+    // The DC-injection voltage-source port sits on the rail this group
+    // actually touches: `vcc` when touched, otherwise the single named /
+    // derived supply node the group touches (e.g. a diode-fed `vrail`
+    // promoted by `CircuitGraph::from_pedal`, or a declared B+). Before
+    // this, only `vcc_node` got a VS port and every other supply node was
+    // mapped to the MNA ground reference by `node_to_mna`, so a JFET drain
+    // on `vrail` was DC-grounded (dc_bias = 0) and the stage was dead even
+    // though the identical circuit with the drain on `vcc` worked.
+    // Groups touching multiple non-vcc rails keep the legacy behaviour
+    // (no rail port) — a single VS port cannot represent two rails.
+    let rail_port_node = rail_port_node(all_edges, &nl_terminals, graph);
+    let needs_vcc_port = rail_port_node.is_some();
+    // Voltage the rail port injects: the named rail's own voltage, or the
+    // caller's supply voltage for the plain `vcc` port.
+    let rail_voltage = rail_port_node
+        .and_then(|n| graph.supply_voltages.get(&n).copied())
+        .unwrap_or(supply_voltage);
+    if let Some(rail) = rail_port_node {
+        if !node_set.contains(&rail) {
+            node_set.push(rail);
+        }
     }
 
     // Op-amp nullor (VCVS) support (pedalkernel-9xu1): an in-loop NL device
@@ -250,9 +269,13 @@ fn build_general_mna_from_edges_inner(
     }
 
     let node_to_mna = |node: NodeId| -> Option<usize> {
-        if node == graph.gnd_node || graph.supply_nodes.contains(&node) {
+        if node == graph.gnd_node {
             None
-        } else if node == graph.vcc_node && !needs_vcc_port {
+        } else if Some(node) == rail_port_node {
+            node_set.iter().position(|&n| n == node)
+        } else if graph.supply_nodes.contains(&node) || node == graph.vcc_node {
+            // A rail that is not this group's injection port is an AC
+            // ground reference (legacy behaviour for additional rails).
             None
         } else {
             node_set.iter().position(|&n| n == node)
@@ -358,6 +381,7 @@ fn build_general_mna_from_edges_inner(
             num_vsources,
             effective_rate,
             vcc_vs_idx,
+            rail_port_node,
             &vcvs_vsrc_base,
             &transformer_edge_set,
         );
@@ -526,12 +550,14 @@ fn build_general_mna_from_edges_inner(
 
     let n_total = ports.len();
 
-    // Step 6: DC bias from VCC injection
+    // Step 6: DC bias from rail injection. The injection vector is per
+    // volt of rail, so scale by the rail port's own voltage (8.81 V for
+    // a diode-fed vrail, B+ for a tube stage), not the primary supply.
     let (dc_bias, vcc_bias_all) = compute_dc_bias(
         vcc_injection_vec.as_deref(),
         &nl_kinds,
         n_nl,
-        supply_voltage,
+        rail_voltage,
     );
 
     // Step 7: Create NL device groups (threading per-device component identity
@@ -555,7 +581,9 @@ fn build_general_mna_from_edges_inner(
         vcc_vs_idx,
         n_nl,
         n_passive,
-        supply_voltage,
+        // Stage supply_voltage is the rail-port voltage: runtime pot
+        // recompute rescales dc_bias as injection × supply_voltage.
+        rail_voltage,
         oversampling,
         effective_rate,
         graph,
@@ -1229,18 +1257,38 @@ fn classify_nl_devices(
     Ok((nl_kinds, nl_comp_labels, nl_terminals))
 }
 
-/// Check if any edge or NL terminal touches VCC.
-fn check_vcc_needed(
+/// The rail node that gets this group's DC-injection voltage-source port:
+/// `vcc` when any edge or NL terminal touches it, otherwise the single
+/// named/derived supply node touched. `None` when no rail is touched, or
+/// when multiple non-vcc rails are touched (one VS port cannot represent
+/// two rails; those keep the legacy AC-ground treatment).
+fn rail_port_node(
     all_edges: &[usize],
     nl_terminals: &[(NodeId, NodeId)],
     graph: &CircuitGraph,
-) -> bool {
-    all_edges.iter().any(|&eidx| {
-        let e = &graph.edges[eidx];
-        e.node_a == graph.vcc_node || e.node_b == graph.vcc_node
-    }) || nl_terminals
-        .iter()
-        .any(|&(p, n)| p == graph.vcc_node || n == graph.vcc_node)
+) -> Option<NodeId> {
+    let touches = |node: NodeId| {
+        all_edges.iter().any(|&eidx| {
+            let e = &graph.edges[eidx];
+            e.node_a == node || e.node_b == node
+        }) || nl_terminals.iter().any(|&(p, n)| p == node || n == node)
+    };
+    if touches(graph.vcc_node) {
+        return Some(graph.vcc_node);
+    }
+    let mut found: Option<NodeId> = None;
+    for &node in &graph.supply_nodes {
+        if node == graph.vcc_node || node == graph.gnd_node {
+            continue;
+        }
+        if touches(node) {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(node);
+        }
+    }
+    found
 }
 
 /// Step 3: Build MNA system and stamp passive edges (skip NL).
@@ -1267,6 +1315,7 @@ fn stamp_passive_edges(
     num_vsources: usize,
     effective_rate: f64,
     vcc_vs_idx: Option<usize>,
+    rail_port_node: Option<NodeId>,
     vcvs_vsrc_base: &[(usize, usize)],
     transformer_edge_set: &HashSet<usize>,
 ) -> (
@@ -1321,9 +1370,21 @@ fn stamp_passive_edges(
         if comp.kind.is_pot() {
             // Pots: stamp initial resistance into MNA AND create a WDF leaf
             // for runtime updates. A 3-terminal pot appears as two graph
-            // edges: a-w tracks position, w-b tracks 1-position.
+            // edges: w-b tracks taper(position), a-w is the complement
+            // (1 - taper(position)) — the same convention as the WDF tree
+            // paths (spqr.rs, build_pot_divider), so an audio-taper volume
+            // divider (a=top, w=out, b=gnd) is -20 dB at noon in every
+            // builder. This path previously marked the w-b half as the
+            // complement, reversing the divider.
             if let Some(mut leaf) = comp.kind.make_leaf(&comp.id, effective_rate) {
-                if pot_edge_is_wb_half(graph, &comp.id, e.node_a, e.node_b) {
+                if !pot_edge_is_wb_half(graph, &comp.id, e.node_a, e.node_b)
+                    && graph
+                        .edges
+                        .iter()
+                        .filter(|other| other.comp_idx == e.comp_idx)
+                        .count()
+                        > 1
+                {
                     if let DynNode::Leaf(ref mut l) = leaf {
                         l.set_complement();
                     }
@@ -1377,10 +1438,11 @@ fn stamp_passive_edges(
         mna.stamp_resistor(Some(i), None, 1e9);
     }
 
-    // VCC as ideal voltage source
-    if let Some(vcc_idx) = vcc_vs_idx {
-        let vcc_mna = node_to_mna(graph.vcc_node);
-        mna.stamp_voltage_source(vcc_mna, None, vcc_idx);
+    // Rail (vcc or the group's named/derived supply node) as ideal
+    // voltage source — the DC-injection port.
+    if let (Some(vcc_idx), Some(rail)) = (vcc_vs_idx, rail_port_node) {
+        let rail_mna = node_to_mna(rail);
+        mna.stamp_voltage_source(rail_mna, None, vcc_idx);
     }
 
     (mna, reactive_edges, variable_resistor_candidates, dropped_edges)

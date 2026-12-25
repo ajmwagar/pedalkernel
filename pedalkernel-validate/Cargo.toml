@@ -24,7 +24,9 @@ realfft = "3.3"
 
 # NumPy file I/O
 ndarray = "0.15"
-ndarray-npy = "0.8"
+# default-features off: drops npz/zip (RUSTSEC-2026-0548 via zip 0.5);
+# only read_npy/write_npy are used (src/npy.rs).
+ndarray-npy = { version = "0.8", default-features = false }
 
 # Config and reporting
 serde = { version = "1.0", features = ["derive"] }

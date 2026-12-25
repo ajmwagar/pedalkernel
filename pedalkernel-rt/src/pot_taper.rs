@@ -27,19 +27,65 @@ impl PotTaper {
         match self {
             // Linear: direct mapping
             PotTaper::B => pos,
-            // Audio/Log: slow start, fast end
-            // Using (10^pos - 1) / 9 which gives ~24% at 50% rotation
+            // Audio/Log: slow start, fast end.
+            // f(x) = (10^(2x) - 1) / 99 — the standard two-decade audio
+            // taper: 9.1% of total resistance at half rotation, so a volume
+            // divider at noon is -20 dB. (The previous (10^x - 1) / 9 law
+            // gave 24% at noon, ~8.5 dB hotter than a real A-taper pot and
+            // than the ngspice oracle decks used for qualification.)
             PotTaper::A => {
-                (crate::math::powf(10.0 as crate::Wave, pos as crate::Wave) as crate::Wave - 1.0)
-                    / 9.0
+                (crate::math::powf(10.0 as crate::Wave, 2.0 * pos as crate::Wave)
+                    as crate::Wave
+                    - 1.0)
+                    / 99.0
             }
             // Reverse log: fast start, slow end (inverse of A)
             PotTaper::C => {
-                1.0 - (crate::math::powf(10.0 as crate::Wave, (1.0 - pos) as crate::Wave)
+                1.0 - (crate::math::powf(10.0 as crate::Wave, 2.0 * (1.0 - pos) as crate::Wave)
                     as crate::Wave
                     - 1.0)
-                    / 9.0
+                    / 99.0
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PotTaper;
+
+    fn expected_audio(x: f64) -> f64 {
+        (10f64.powf(2.0 * x) - 1.0) / 99.0
+    }
+
+    #[test]
+    fn audio_taper_matches_two_decade_law() {
+        for x in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let got = PotTaper::A.apply(x) as f64;
+            let want = expected_audio(x);
+            assert!(
+                (got - want).abs() < 1e-6,
+                "A taper at {x}: got {got}, want {want}"
+            );
+        }
+        // Headline values: 9.1% at noon (-20 dB divider), 1% at quarter.
+        assert!((PotTaper::A.apply(0.5) as f64 - 0.0909).abs() < 1e-3);
+        assert!((PotTaper::A.apply(0.25) as f64 - 0.0217).abs() < 1e-3);
+    }
+
+    #[test]
+    fn linear_taper_unchanged() {
+        for x in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            assert!((PotTaper::B.apply(x) - x).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn reverse_log_is_mirror_of_audio() {
+        for x in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let c = PotTaper::C.apply(x) as f64;
+            let want = 1.0 - expected_audio(1.0 - x);
+            assert!((c - want).abs() < 1e-6, "C taper at {x}: got {c}, want {want}");
         }
     }
 }

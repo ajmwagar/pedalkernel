@@ -384,6 +384,46 @@ pub(super) fn solve_network_bias(
     )
 }
 
+/// Absolute DC voltages at resistor-network nodes, with TRUE rails only
+/// (gnd + vcc + declared/derived supply nodes at their actual voltages).
+///
+/// Unlike [`solve_network_bias`]'s legacy arm order, a derived rail such
+/// as `vrail` (9V through a protection diode) resolves to its real
+/// ~8.8 V here, not 0 V, so a bias divider hanging off it solves to its
+/// real midpoint (~4.4 V). This is the operating point a ground-referenced
+/// clip diode actually sees when the driving op-amp sits at vbias: the
+/// virtual-ground convention (vbias = 0 in the audio domain) hides the
+/// diode DC conduction, and this solve is how the compiler recovers it.
+pub(super) fn absolute_node_dc_voltages(
+    graph: &CircuitGraph,
+    supply_voltage: f64,
+) -> HashMap<NodeId, f64> {
+    let mut rail_set: HashSet<NodeId> = HashSet::new();
+    rail_set.insert(graph.gnd_node);
+    rail_set.insert(graph.vcc_node);
+    rail_set.extend(graph.supply_nodes.iter().copied());
+    let rail_v = |node: NodeId| -> f64 {
+        if node == graph.gnd_node {
+            0.0
+        } else if let Some(&v) = graph.supply_voltages.get(&node) {
+            v
+        } else if node == graph.vcc_node {
+            supply_voltage
+        } else {
+            0.0
+        }
+    };
+    let all_edges: Vec<usize> = (0..graph.edges.len()).collect();
+    let mut voltages = solve_network_bias_with_rails(&all_edges, graph, rail_set, &rail_v)
+        .dc_voltages;
+    for &node in graph.supply_nodes.iter() {
+        voltages.insert(node, rail_v(node));
+    }
+    voltages.insert(graph.vcc_node, rail_v(graph.vcc_node));
+    voltages.insert(graph.gnd_node, 0.0);
+    voltages
+}
+
 /// [`solve_network_bias`] with an explicit rail set + rail-voltage resolver.
 ///
 /// The default rail set ([`build_rail_set`]) counts every AC-ground node as a
@@ -544,6 +584,23 @@ pub(super) fn classify_group_bias(
     group: &super::signal_flow::FlowGroup,
     graph: &CircuitGraph,
 ) -> GroupBiasKind {
+    let rail_set = build_rail_set(graph);
+
+    // A group whose every edge connects two rails is supply plumbing, not
+    // audio — even when nonlinear. The reverse-polarity feed diode
+    // (vcc -> vrail) and its bypass cap (vrail -> gnd) must not become
+    // serial audio stages. This is checked before the nonlinear rule
+    // below; a clip diode has one non-rail (signal) terminal, so it is
+    // unaffected.
+    if group.all_edges().iter().all(|&eidx| {
+        let e = &graph.edges[eidx];
+        rail_set.contains(&e.node_a) && rail_set.contains(&e.node_b)
+    }) {
+        return GroupBiasKind::StaticBias {
+            dc_voltages: HashMap::new(),
+        };
+    }
+
     // A group with any nonlinear edge is NEVER static bias.
     // Diodes/transistors to ground are signal clippers, not DC references.
     let has_nonlinear = group.all_edges().iter().any(|&eidx| {
@@ -553,8 +610,6 @@ pub(super) fn classify_group_bias(
     if has_nonlinear {
         return GroupBiasKind::SignalPath;
     }
-
-    let rail_set = build_rail_set(graph);
 
     // Collect all nodes this group touches.
     let group_nodes = collect_group_nodes(group, graph);

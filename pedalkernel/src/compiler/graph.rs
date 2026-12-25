@@ -1017,6 +1017,110 @@ impl CircuitGraph {
             node_names.insert(name.clone(), uf.find(raw_id));
         }
 
+        // Promote derived supply rails: a net fed from a known rail through a
+        // forward diode (reverse-polarity protection, e.g. 9V -> 1N5817 ->
+        // vrail) or a small series resistor (RC supply filter), bypassed to
+        // ground by a large cap (>= 10uF, the same threshold
+        // `compute_ac_ground_nodes` uses), is a supply rail even though the
+        // author never declared it in `supplies { }`. Without this, the net
+        // is an ordinary signal node: the feed diode becomes its own serial
+        // audio stage, the bypass cap another, and the bias divider hanging
+        // off the rail gets claimed into whichever active group touches it
+        // (SOOT as-authored compiled to ~-82 dB at 1 kHz this way).
+        //
+        // A divider junction (vbias/vref) is NOT promoted: it has a direct
+        // resistive leg to ground, which a true rail does not. Its DC
+        // voltage is the divider ratio, solved by the bias analysis, and
+        // promoting it at rail voltage would corrupt that solve.
+        //
+        // Rail voltage: diode feed drops Vf at a 1 mA reference current
+        // (Shockley model of the authored diode type); resistor feed is
+        // taken at rail voltage (drop across <= 1k at pedal bias currents
+        // is second-order and the load current is not known here).
+        loop {
+            let mut promoted: Option<(NodeId, f64)> = None;
+            for edge in &edges {
+                let comp = &components[edge.comp_idx];
+                // Candidate = far end of a feed element from a known rail.
+                let (rail_node, candidate) = if edge.node_a == vcc_node
+                    || supply_nodes.contains(&edge.node_a)
+                {
+                    (edge.node_a, edge.node_b)
+                } else if edge.node_b == vcc_node || supply_nodes.contains(&edge.node_b) {
+                    (edge.node_b, edge.node_a)
+                } else {
+                    continue;
+                };
+                if candidate == gnd_node
+                    || candidate == vcc_node
+                    || candidate == in_node
+                    || candidate == out_node
+                    || supply_nodes.contains(&candidate)
+                {
+                    continue;
+                }
+                let rail_v = supply_voltages.get(&rail_node).copied().unwrap_or(9.0);
+                let candidate_v = if let Some(dt) = comp.kind.diode_type() {
+                    // Forward direction only: anode (.a) on the rail side.
+                    let anode = node_names.get(&format!("{}.a", comp.id)).copied();
+                    if anode != Some(rail_node) {
+                        continue;
+                    }
+                    let model = super::helpers::diode_model(dt);
+                    let i_ref = 1.0e-3_f64;
+                    let vf = model.n_vt as f64 * (i_ref / model.is as f64).ln()
+                        + i_ref * model.rs as f64;
+                    rail_v - vf
+                } else if comp
+                    .kind
+                    .resistance()
+                    .is_some_and(|r| r > 0.0 && r <= 1_000.0)
+                    && !comp.kind.is_pot()
+                {
+                    rail_v
+                } else {
+                    continue;
+                };
+                // Bypassed to ground by a large cap?
+                let bypassed = edges.iter().any(|e| {
+                    let c = &components[e.comp_idx];
+                    c.kind.capacitance().is_some_and(|cap| cap >= 10e-6)
+                        && ((e.node_a == candidate && e.node_b == gnd_node)
+                            || (e.node_b == candidate && e.node_a == gnd_node))
+                });
+                if !bypassed {
+                    continue;
+                }
+                // Divider junction exclusion: direct resistive leg to ground.
+                let divider_leg = edges.iter().any(|e| {
+                    let c = &components[e.comp_idx];
+                    (c.kind.resistance().is_some() || c.kind.is_pot())
+                        && ((e.node_a == candidate && e.node_b == gnd_node)
+                            || (e.node_b == candidate && e.node_a == gnd_node))
+                });
+                if divider_leg {
+                    continue;
+                }
+                // Must feed something besides the feed element and bypass cap.
+                let load_edges = edges
+                    .iter()
+                    .filter(|e| e.node_a == candidate || e.node_b == candidate)
+                    .count();
+                if load_edges < 3 {
+                    continue;
+                }
+                promoted = Some((candidate, candidate_v));
+                break;
+            }
+            match promoted {
+                Some((node, voltage)) => {
+                    supply_nodes.insert(node);
+                    supply_voltages.insert(node, voltage);
+                }
+                None => break,
+            }
+        }
+
         // Collect trigger components whose .out pin was NOT unioned to in_node.
         // These triggers have explicit net connections and need per-voice stages.
         let trigger_nodes: Vec<(String, NodeId)> = components

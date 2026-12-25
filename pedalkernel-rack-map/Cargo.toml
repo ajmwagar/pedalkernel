@@ -7,5 +7,5 @@ description = "Bounded Lua mapping profiles for a Rack VST3 host"
 
 [dependencies]
 mlua = { version = "0.10.5", features = ["lua54", "vendored", "serialize"] }
-pedalkernel-host-protocol = { path = "../pedalkernel-host-protocol" }
+pedalkernel-host-protocol = { path = "../pedalkernel-host-protocol", version = "0.1" }
 serde = { version = "1", features = ["derive"] }

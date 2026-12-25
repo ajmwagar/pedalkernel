@@ -1121,24 +1121,26 @@ fn compile_via_spqr_state_space_active_filter() {
     let mut compiled =
         compile_via_spqr(&pedal, 48000.0).expect("Should compile active filter via StateSpace");
 
-    let state_space = compiled
+    // Since the VCVS Ro sign fix (D stamp -Ro), this group's MNA
+    // state-space reduction is stable and reduces to a biquad, so it
+    // compiles to IIR instead of StateSpace. Either LTI lowering is
+    // correct; what matters is the graph bindings and audible output.
+    let (ins, outs) = compiled
         .stages
         .iter()
-        .find_map(|stage| {
-            if let Stage::StateSpace(ss) = stage {
-                Some(ss)
-            } else {
-                None
-            }
+        .find_map(|stage| match stage {
+            Stage::StateSpace(ss) => Some((ss.ins(), ss.outs())),
+            Stage::Iir(iir) => Some((iir.ins(), iir.outs())),
+            _ => None,
         })
-        .expect("active filter should compile a StateSpace stage");
+        .expect("active filter should compile a StateSpace or IIR stage");
     assert!(
-        !state_space.ins().is_empty(),
-        "compiled StateSpace stage should expose graph input binding"
+        !ins.is_empty(),
+        "compiled LTI stage should expose graph input binding"
     );
     assert!(
-        !state_space.outs().is_empty(),
-        "compiled StateSpace stage should expose graph output binding"
+        !outs.is_empty(),
+        "compiled LTI stage should expose graph output binding"
     );
 
     // Should produce filtered output (not silence)

@@ -800,7 +800,7 @@ impl MnaSystem {
     /// `i_vsrc`). The constraint equation written into row `vsrc_idx` is:
     ///
     /// ```text
-    /// v(out_pos) − v(out_neg) − Aol·v(pos) + Aol·v(neg) + Ro·i_vsrc = 0
+    /// v(out_pos) − v(out_neg) − Aol·v(pos) + Aol·v(neg) − Ro·i_vsrc = 0
     /// ```
     ///
     /// Stamp:
@@ -808,7 +808,13 @@ impl MnaSystem {
     ///   i_vsrc is injected into the out_pos/out_neg node pair
     /// * `C[vsrc, out_pos] += +1`, `C[vsrc, out_neg] += −1` — output voltage
     /// * `C[vsrc, pos] += −Aol`, `C[vsrc, neg] += +Aol` — controlling voltage
-    /// * `D[vsrc, vsrc] += Ro` — finite output impedance
+    /// * `D[vsrc, vsrc] += −Ro` — finite output impedance. The minus sign
+    ///   is load-bearing: `B[out_pos] = +1` defines `i_vsrc` as leaving the
+    ///   output node into the source (same convention as `stamp_voltage_source`),
+    ///   so the drop across Ro is `v(out) = Aol·(v(pos)−v(neg)) + Ro·i_vsrc`.
+    ///   Stamping `+Ro` models a *negative* output resistance: Schur-eliminating
+    ///   the branch gives G_red = −1/Ro at the output node, an RHP pole at
+    ///   1/(Ro·C) for any cap there (Blues Driver StateSpace A = −2.03).
     ///
     /// Inputs at `pos`/`neg` draw zero current (nullator / infinite input
     /// impedance).
@@ -837,7 +843,7 @@ impl MnaSystem {
             self.b_matrix[i * self.num_vsources + vsrc_idx] += -1.0;
         }
         // C: voltage constraint row
-        //   v(out_pos) − v(out_neg) − Aol·v(pos) + Aol·v(neg) + Ro·i = 0
+        //   v(out_pos) − v(out_neg) − Aol·v(pos) + Aol·v(neg) − Ro·i = 0
         if let Some(i) = out_pos {
             self.c_matrix[vsrc_idx * self.num_nodes + i] += 1.0;
         }
@@ -850,8 +856,8 @@ impl MnaSystem {
         if let Some(i) = neg {
             self.c_matrix[vsrc_idx * self.num_nodes + i] += aol;
         }
-        // D: finite output impedance on the branch
-        self.d_matrix[vsrc_idx * self.num_vsources + vsrc_idx] += ro;
+        // D: finite output impedance on the branch (sign: see stamp docs)
+        self.d_matrix[vsrc_idx * self.num_vsources + vsrc_idx] -= ro;
     }
 
     /// Derive the scattering matrix for WDF ports.
@@ -3210,8 +3216,9 @@ mod tests {
         assert!((mna.c_matrix[0 * n + 2] - 1.0).abs() < 1e-12);
         assert!((mna.c_matrix[0 * n + 0] - (-200_000.0)).abs() < 1e-6);
         assert!((mna.c_matrix[0 * n + 1] - 200_000.0).abs() < 1e-6);
-        // D: Ro on the branch diagonal
-        assert!((mna.d_matrix[0 * m + 0] - 75.0).abs() < 1e-12);
+        // D: -Ro on the branch diagonal (i_vsrc leaves out_pos; +Ro would
+        // be a negative output resistance — see stamp_vcvs docs)
+        assert!((mna.d_matrix[0 * m + 0] + 75.0).abs() < 1e-12);
     }
 
     // -------------------------------------------------------------------------
@@ -4221,6 +4228,56 @@ mod tests {
         assert!(
             est_freq > 65.0 && est_freq < 260.0,
             "Resonant frequency {est_freq:.1} Hz should be near {f0_target:.1} Hz"
+        );
+    }
+}
+
+#[cfg(test)]
+mod vcvs_ro_sign_tests {
+    use super::*;
+    use crate::boundary_math::{MnaNodeId, MnaPortTerminals, OnePort, OnePortKind};
+
+    fn cap_one_port(pos: Option<usize>, neg: Option<usize>, c: crate::Wave) -> MnaOnePort {
+        OnePort {
+            terminals: MnaPortTerminals::maybe_differential(
+                pos.map(MnaNodeId::new),
+                neg.map(MnaNodeId::new),
+            ),
+            kind: OnePortKind::Capacitor(c),
+        }
+    }
+
+    /// Regression: VCVS output resistance must be a positive resistance.
+    /// Inverting amp (Ri 10k, Rf 100k) with 47 nF at the output node —
+    /// the Blues Driver StateSpace shape. With the D stamp at +Ro the
+    /// Schur-reduced conductance was -1/Ro and the bilinear pole landed
+    /// at A = -2.03 (RHP pole 1/(Ro*C)); DC tests cannot see the sign
+    /// because Ro/Rf is negligible there.
+    #[test]
+    fn vcvs_output_cap_pole_is_stable() {
+        let fs = 48000.0;
+        let mut mna = MnaSystem::new(3, 2);
+        mna.stamp_voltage_source(Some(0), None, 0);
+        mna.stamp_resistor(Some(0), Some(1), 10_000.0);
+        mna.stamp_resistor(Some(1), Some(2), 100_000.0);
+        mna.stamp_vcvs(None, Some(1), Some(2), None, 200_000.0, 75.0, 1);
+        let ports = vec![cap_one_port(Some(2), None, 47e-9)];
+        let (a_d, b_d, c_out, n_states, d_ft) =
+            mna.build_state_space_matrices(&ports, 0, Some(2), None, fs);
+        assert_eq!(n_states, 1);
+        assert!(
+            a_d[0].abs() < 1.0,
+            "output-cap pole must be inside unit circle, A={}",
+            a_d[0]
+        );
+        // DC gain magnitude ~ Rf/Ri = 10 (sign checked separately by
+        // polarity tests; magnitude is what the Ro sign corrupts).
+        let bp = b_d[0];
+        let bm = if b_d.len() >= 2 { b_d[1] } else { bp };
+        let dc = c_out[0] * (bp + bm) / (1.0 - a_d[0]) + d_ft;
+        assert!(
+            dc.abs() > 5.0 && dc.abs() < 15.0,
+            "DC gain magnitude should be ~10, got {dc}"
         );
     }
 }

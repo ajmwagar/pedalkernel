@@ -1307,7 +1307,64 @@ pub fn compile_via_spqr_with_options(
                 };
                 #[cfg(not(debug_assertions))]
                 let merged_label = String::new();
-                if let Some(built) = build_ground_clip_stage(&merged_edges, &graph, sample_rate) {
+                // DC-biased clipper (single-supply drive at vbias, diodes
+                // to true ground): the clip stage owns the series resistor
+                // and the drive DC, so consume the passive group holding
+                // that resistor (plus its coupling cap) instead of letting
+                // it attenuate the AC a second time upstream of the diodes.
+                let dc_drive = detect_dc_biased_clip_drive(
+                    &merged_edges,
+                    signal_node,
+                    &graph,
+                    supply_voltage,
+                );
+                let mut clip_distance = group_flow_distances[gi];
+                if let Some(drive) = dc_drive {
+                    for (gj, other_group) in feedback_groups.iter().enumerate() {
+                        if gj == gi || !other_group.all_edges().contains(&drive.series_edge) {
+                            continue;
+                        }
+                        // Only consume a purely passive series-R/coupling-cap
+                        // group; anything richer stays in the chain and the
+                        // series resistance would double-count, so decline
+                        // the DC drive in that case (handled below by
+                        // checking consumption actually happened).
+                        let consumable = other_group.all_edges().iter().all(|&eidx| {
+                            let comp = &graph.components[graph.edges[eidx].comp_idx];
+                            eidx == drive.series_edge || comp.kind.capacitance().is_some()
+                        });
+                        if consumable {
+                            coupled_clip_passive_built.insert(gj);
+                            // Deliberate consumption: series R is the clip
+                            // stage's source resistance, coupling cap is
+                            // the output DC subtraction.
+                            guard_excluded_edges.extend(other_group.all_edges());
+                            clip_distance = clip_distance.max(group_flow_distances[gj]);
+                            // If that group was already built into a stage,
+                            // remove it (control bindings are not yet made).
+                            let consumed_ids: std::collections::HashSet<String> = other_group
+                                .all_edges()
+                                .iter()
+                                .map(|&eidx| {
+                                    graph.components[graph.edges[eidx].comp_idx].id.clone()
+                                })
+                                .collect();
+                            for idx in (0..stages.len()).rev() {
+                                let ids = &stage_comp_ids[idx];
+                                if !ids.is_empty()
+                                    && ids.iter().all(|id| consumed_ids.contains(id))
+                                {
+                                    stages.remove(idx);
+                                    stage_comp_ids.remove(idx);
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+                if let Some(built) =
+                    build_ground_clip_stage(&merged_edges, &graph, sample_rate, dc_drive)
+                {
                     let merged_comp_ids: Vec<String> = {
                         let mut names: Vec<String> = merged_edges
                             .iter()
@@ -1324,7 +1381,7 @@ pub fn compile_via_spqr_with_options(
                     );
                     push_stage!(
                         built,
-                        group_flow_distances[gi],
+                        clip_distance,
                         merged_label,
                         is_bypass,
                         merged_comp_ids
@@ -6374,6 +6431,172 @@ fn try_build_coupled_ground_clip(
     match_result
 }
 
+/// DC drive for a ground-referenced clipper whose source sits at a
+/// single-supply bias voltage instead of virtual ground.
+///
+/// Topology: `opamp.out (DC = vbias) -- R_series -- clip -- diodes -- gnd`,
+/// with a coupling cap after `clip`. In the virtual-ground audio domain
+/// the op-amp output is AC-only, so a plain ground-clip stage sees no DC
+/// and the diodes never conduct at idle. Physically they conduct
+/// `(vbias - V_clip) / R_series` (SOOT: ~3.8 mA, V_clip ~0.65 V), which
+/// shunts the signal through the diodes' ~7 ohm dynamic resistance and
+/// dominates the circuit's level and shape. Preserving it requires the
+/// clip stage to be driven by AC + vbias through R_series, with the clip
+/// node's DC subtracted at the output (the coupling cap's job).
+#[derive(Debug, Clone, Copy)]
+struct DcBiasedClipDrive {
+    /// Absolute DC voltage at the driving node (op-amp output).
+    v_dc: f64,
+    /// Series resistance between the driving node and the clip node.
+    series_r: f64,
+    /// Edge index of the series resistor (its passive group is consumed
+    /// into the clip stage so the resistance is not counted twice).
+    series_edge: usize,
+    /// Solved DC voltage at the clip node.
+    v_clip_dc: f64,
+    /// Solved DC diode current (A), positive leaving the clip node.
+    i_dc: f64,
+}
+
+/// Detect the DC-biased ground-clip topology above. Returns `None` for
+/// the ordinary virtual-ground clipper (drive DC ~0), where the existing
+/// stage is already correct.
+fn detect_dc_biased_clip_drive(
+    diode_edges: &[usize],
+    clip_node: NodeId,
+    graph: &CircuitGraph,
+    supply_voltage: f64,
+) -> Option<DcBiasedClipDrive> {
+    // Diodes must return to TRUE ground. A pair returned to vbias/ac-ground
+    // is the virtual-ground clipper and has no idle conduction to preserve.
+    let mut diode_models: Vec<(f64, f64, bool)> = Vec::new(); // (is, n_vt, anode_at_clip)
+    for &eidx in diode_edges {
+        let e = &graph.edges[eidx];
+        let comp = &graph.components[e.comp_idx];
+        let dt = comp.kind.diode_type()?;
+        let (at_clip, at_gnd) = if e.node_a == clip_node {
+            (e.node_a, e.node_b)
+        } else if e.node_b == clip_node {
+            (e.node_b, e.node_a)
+        } else {
+            return None;
+        };
+        if at_gnd != graph.gnd_node || at_clip == graph.gnd_node {
+            return None;
+        }
+        let anode = graph.node_names.get(&format!("{}.a", comp.id)).copied()?;
+        let model = super::helpers::diode_model(dt);
+        diode_models.push((model.is as f64, model.n_vt as f64, anode == clip_node));
+    }
+    if diode_models.is_empty() {
+        return None;
+    }
+
+    // Series resistor from clip node to the driving node.
+    let (series_edge, series_r, drive_node) = graph.edges.iter().enumerate().find_map(|(i, e)| {
+        let comp = &graph.components[e.comp_idx];
+        if comp.kind.is_pot() || comp.kind.diode_type().is_some() {
+            return None;
+        }
+        let r = comp.kind.resistance()?;
+        if r <= 0.0 {
+            return None;
+        }
+        let other = if e.node_a == clip_node {
+            e.node_b
+        } else if e.node_b == clip_node {
+            e.node_a
+        } else {
+            return None;
+        };
+        if other == graph.gnd_node || other == graph.vcc_node || graph.supply_nodes.contains(&other)
+        {
+            return None;
+        }
+        Some((i, r, other))
+    })?;
+
+    // Driving node must be an op-amp output whose pos pin sits at a real
+    // bias voltage, with a DC feedback path (neg tied to out directly or
+    // through a resistor/pot) so out DC = pos DC.
+    let dc_voltages = super::bias::absolute_node_dc_voltages(graph, supply_voltage);
+    let mut v_dc = None;
+    for comp in &graph.components {
+        if comp.kind.op_amp_type().is_none() {
+            continue;
+        }
+        let out_node = graph.node_names.get(&format!("{}.out", comp.id)).copied();
+        if out_node != Some(drive_node) {
+            continue;
+        }
+        let pos_node = graph.node_names.get(&format!("{}.pos", comp.id)).copied()?;
+        let neg_node = graph.node_names.get(&format!("{}.neg", comp.id)).copied()?;
+        let dc_feedback = neg_node == drive_node
+            || graph.edges.iter().any(|e| {
+                let c = &graph.components[e.comp_idx];
+                (c.kind.resistance().is_some() || c.kind.is_pot())
+                    && ((e.node_a == neg_node && e.node_b == drive_node)
+                        || (e.node_b == neg_node && e.node_a == drive_node))
+            });
+        if !dc_feedback {
+            return None;
+        }
+        v_dc = dc_voltages.get(&pos_node).copied();
+        break;
+    }
+    let v_dc = v_dc?;
+    // Virtual-ground drive: nothing to preserve.
+    if v_dc.abs() < 0.25 {
+        return None;
+    }
+
+    // Solve the clip-node operating point:
+    //   (v_dc - V) / R_series = sum of diode currents leaving the node.
+    let diode_current = |v: f64| -> f64 {
+        diode_models
+            .iter()
+            .map(|&(is, n_vt, anode_at_clip)| {
+                if anode_at_clip {
+                    is * ((v / n_vt).exp() - 1.0)
+                } else {
+                    -is * ((-v / n_vt).exp() - 1.0)
+                }
+            })
+            .sum()
+    };
+    let (mut lo, mut hi) = if v_dc > 0.0 { (0.0, v_dc) } else { (v_dc, 0.0) };
+    for _ in 0..200 {
+        let mid = 0.5 * (lo + hi);
+        let residual = (v_dc - mid) / series_r - diode_current(mid);
+        // Residual decreases with V for v_dc > 0 and increases for v_dc < 0
+        // only through the bracket orientation; bisect on sign vs. lo.
+        let lo_residual = (v_dc - lo) / series_r - diode_current(lo);
+        if (residual > 0.0) == (lo_residual > 0.0) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let v_clip_dc = 0.5 * (lo + hi);
+    let i_dc = (v_dc - v_clip_dc) / series_r;
+    // Require real conduction, not a leakage-level operating point.
+    if i_dc.abs() < 10e-6 {
+        return None;
+    }
+    eprintln!(
+        "  [compile] DC-biased ground clip: drive DC {v_dc:.3}V via {series_r:.0} ohm, \
+         clip DC {v_clip_dc:.3}V, diode DC {:.2} mA",
+        i_dc * 1e3
+    );
+    Some(DcBiasedClipDrive {
+        v_dc,
+        series_r,
+        series_edge,
+        v_clip_dc,
+        i_dc,
+    })
+}
+
 /// Build a ground-clip WdfStage from merged NL edges (all to GND).
 ///
 /// If two SingleDiode edges exist, synthesizes a DiodePair for antiparallel
@@ -6382,6 +6605,7 @@ fn build_ground_clip_stage(
     nl_edge_indices: &[usize],
     graph: &super::graph::CircuitGraph,
     _sample_rate: f64,
+    dc_drive: Option<DcBiasedClipDrive>,
 ) -> Option<BuiltStage> {
     // Classify all NL edges
     let mut nl_kinds = Vec::new();
@@ -6457,10 +6681,15 @@ fn build_ground_clip_stage(
     // Typical op-amp output impedance: 50-200Ω. Using 100Ω as default.
     // This gives the WDF diode root the correct source impedance for
     // computing junction voltage and clipping behavior.
+    // DC-biased drive: the authored series resistor IS the source
+    // resistance (its passive group is consumed into this stage), and
+    // the stage input carries the drive DC so the diodes conduct at
+    // idle exactly as in the physical circuit.
+    let source_rp = dc_drive.map(|d| d.series_r as crate::Wave).unwrap_or(100.0);
     let tree = DynNode::Leaf(super::wdf_leaf::LeafKind::VoltageSource(
         super::wdf_leaf::WdfVoltageSource {
             voltage: 0.0,
-            rp: 100.0,
+            rp: source_rp,
             is_cathode_bias: false,
             port_name: None,
         },
@@ -6470,6 +6699,13 @@ fn build_ground_clip_stage(
         crate::oversampling::Oversampler::new(crate::oversampling::OversamplingFactor::X2);
     let mut stage = super::stage::WdfStage::new(tree, root, oversampler);
     stage.base_diode_model = base_diode_model;
+    if let Some(drive) = dc_drive {
+        stage.input_dc_offset = drive.v_dc as crate::Wave;
+        // Downstream is AC-coupled from the clip node in the physical
+        // circuit; subtract the clip DC so the serial chain stays in the
+        // virtual-ground audio domain.
+        stage.output_bias = -drive.v_clip_dc as crate::Wave;
+    }
 
     Some(BuiltStage::Wdf(stage))
 }
@@ -6764,6 +7000,74 @@ fn compute_group_flow_distances(
 
         if let Some(driver_dist) = driven_by_active {
             distances[gi] = distances[gi].max(driver_dist.saturating_add(1));
+        }
+    }
+
+    // Mixed-scale ordering fix: feedback groups get a scaled distance
+    // (`min_dist * span + ...`) while non-feedback groups keep the raw hop
+    // count, so a downstream non-feedback ACTIVE group (e.g. SOOT's JFET
+    // source follower after the op-amp + ground clip, raw distance 4)
+    // sorted BEFORE the feedback group that drives it (scaled distance
+    // 219) and the serial chain ran follower -> op-amp -> clip. The
+    // follower then fed the op-amp a full-level signal and the clip stage
+    // clamped at the diode voltage instead of small-signal attenuating
+    // through its conducting dynamic resistance.
+    //
+    // Same remedy as the ground-clip pass above: a non-feedback group with
+    // an amplifier device (transistor/tube/op-amp — diode-only groups are
+    // excluded; they are clip shunts whose serial placement is handled by
+    // the ground-clip pass and bumping a lone asymmetric clip diode after
+    // its driver silenced the Blues Driver example), whose nearest node is
+    // farther from `in` than a feedback group's nearest node and which is
+    // passively reachable from that feedback group's op-amp output, is
+    // driven by it — slot it just after the driver (+2, leaving +1 for a
+    // ground-clip group driven by the same stage). The min-dist guard
+    // keeps a legitimately upstream active group (input buffer before the
+    // op-amp, reachable backwards through coupling caps) from being bumped.
+    for (gi, group) in groups.iter().enumerate() {
+        if group.has_feedback() || group.active_edges.is_empty() {
+            continue;
+        }
+        if is_ground_clip_group(group, graph) {
+            continue;
+        }
+        let has_amplifier = group.active_edges.iter().any(|&eidx| {
+            matches!(
+                graph.components[graph.edges[eidx].comp_idx]
+                    .kind
+                    .signal_terminals(),
+                super::component::SignalTerminals::Amplifier { .. }
+            )
+        });
+        if !has_amplifier {
+            continue;
+        }
+        let mut driven_by_active = None;
+        for (driver_gi, driver_group) in groups.iter().enumerate() {
+            if !driver_group.has_feedback() || min_dists[gi] <= min_dists[driver_gi] {
+                continue;
+            }
+            for &active_eidx in &driver_group.active_edges {
+                let comp_idx = graph.edges[active_eidx].comp_idx;
+                let Some(pins) = graph.nullor_pins.iter().find(|p| p.comp_idx == comp_idx)
+                else {
+                    continue;
+                };
+                let reachable = group.all_edges().iter().any(|&eidx| {
+                    let e = &graph.edges[eidx];
+                    passive_path_exists(pins.out_node, e.node_a, graph)
+                        || passive_path_exists(pins.out_node, e.node_b, graph)
+                });
+                if reachable {
+                    driven_by_active = Some(
+                        driven_by_active
+                            .map_or(distances[driver_gi], |d: usize| d.min(distances[driver_gi])),
+                    );
+                }
+            }
+        }
+        if let Some(driver_dist) = driven_by_active {
+            distances[gi] = distances[gi].max(driver_dist.saturating_add(2));
         }
     }
 

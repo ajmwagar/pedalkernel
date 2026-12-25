@@ -375,9 +375,14 @@ impl WdfLeaf for WdfPot {
     }
     fn set_complement(&mut self) {
         self.complement = true;
-        self.position = 1.0 - self.position;
-        let tapered = self.taper.apply(self.position);
-        self.rp = (tapered * self.max_resistance).max(1.0);
+        // Complement applies AFTER the taper: this half's resistance is
+        // (1 - taper(position)) * max_R, so the two halves of a 3-terminal
+        // pot always sum to max_R and an audio-taper volume divider at
+        // noon is taper(0.5) = 9.1% (-20 dB), not 50%. Applying the
+        // complement to the position first (taper(1 - position)) made
+        // every taper symmetric about noon.
+        let frac = 1.0 - self.taper.apply(self.position);
+        self.rp = (frac * self.max_resistance).max(1.0);
     }
     fn leaf_voltage(&self) -> crate::Wave {
         self.last_a / 2.0
@@ -388,14 +393,19 @@ impl WdfLeaf for WdfPot {
         if self.comp_id == id
             || (self.comp_id.starts_with(id) && self.comp_id[id.len()..].starts_with("__"))
         {
-            // Apply complement (for split pots: one half tracks 1-position).
-            let effective = if self.complement { 1.0 - value } else { value };
-            self.position = effective;
-            let tapered_pos = self.taper.apply(effective);
+            // Complement after taper (see set_complement): the w->b half
+            // is taper(value) * max_R, the a->w half is the remainder.
+            self.position = value;
+            let tapered_pos = self.taper.apply(value);
+            let frac = if self.complement {
+                1.0 - tapered_pos
+            } else {
+                tapered_pos
+            };
             // Minimum resistance prevents gamma≈0 in series adaptors,
             // which causes numerically degenerate wave propagation.
             // Real pots have 10-100Ω contact resistance.
-            self.rp = (tapered_pos * self.max_resistance).max(self.max_resistance * 0.001);
+            self.rp = (frac * self.max_resistance).max(self.max_resistance * 0.001);
             true
         } else {
             false
@@ -1213,4 +1223,37 @@ mod tests {
 
         assert_eq!(resistor.one_port_state(), None);
     }
+    #[test]
+    fn audio_pot_divider_halves_sum_to_max_and_noon_is_minus_20db() {
+        // 3-terminal audio pot: w->b half tracks taper(x), a->w half is
+        // the complement AFTER taper. At noon the divider ratio must be
+        // taper(0.5) = 9.1% (-20 dB), not 50%.
+        for x in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let mut wb = WdfPot {
+                comp_id: String::from("Volume"),
+                max_resistance: 100_000.0,
+                position: 0.5,
+                taper: crate::pot_taper::PotTaper::A,
+                rp: 0.0,
+                last_a: 0.0,
+                complement: false,
+            };
+            let mut aw = wb.clone();
+            aw.set_complement();
+            wb.set_control("Volume", x);
+            aw.set_control("Volume", x);
+            let total = wb.rp + aw.rp;
+            assert!(
+                (total - 100_000.0).abs() < 200.0,
+                "halves must sum to max_R at {x}: {total}"
+            );
+            let ratio = wb.rp / total;
+            let want = crate::pot_taper::PotTaper::A.apply(x);
+            assert!(
+                (ratio - want).abs() < 0.01,
+                "divider ratio at {x}: got {ratio}, want {want}"
+            );
+        }
+    }
+
 }
