@@ -1,874 +1,233 @@
 [
   {
-    "timestamp": "2026-06-15T00:00:00Z",
-    "git_commit": "0028e6cee",
+    "timestamp": "2026-12-26T07:55:59Z",
+    "git_commit": "f03b2b1",
     "summary": {
-      "total_circuits": 100,
-      "passed": 91,
-      "failed": 9,
+      "total_circuits": 144,
+      "passed": 108,
+      "failed": 36,
       "wdf_pending": 0,
-      "pass_rate": 0.91
-    },
-    "circuits": {
-      "active/fuzz_face_pnp/clean": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 1.129503275035779,
-        "peak_error_db": 1.4031271154664637,
-        "spectral_error_db": 22.379244233198378
-      },
-      "active/fuzz_face_pnp/saturated": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 1.0914929779370375,
-        "peak_error_db": 1.2541903419116593,
-        "spectral_error_db": 76.69564770766722
-      },
-      "active/jfet_source_follower/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 9.466619812406337e-06,
-        "peak_error_db": 0.00026963846730323506,
-        "spectral_error_db": 173.40409218737554
-      },
-      "active/nmos_common_source/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.2787397341406696,
-        "peak_error_db": -0.21925219945886715,
-        "spectral_error_db": 208.3089488590841
-      },
-      "active/npn_common_emitter/clean": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.12158772279640782,
-        "peak_error_db": -0.13151656794250552,
-        "spectral_error_db": 216.3783566601445
-      },
-      "active/npn_common_emitter/driven": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.46433510823643226,
-        "peak_error_db": -0.3447775315328278,
-        "spectral_error_db": 208.84486656456198
-      },
-      "active/optical_attenuator/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -47.953736054821746,
-        "peak_error_db": -16.653907719466147,
-        "spectral_error_db": 167.4663799000977
-      },
-      "active/ota_ca3080/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.0,
-        "peak_error_db": 0.0,
-        "spectral_error_db": 600.4029245924778
-      },
-      "active/phase_allpass_stage/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 9.865944079781685e-05,
-        "peak_error_db": 0.00011448836211010586,
-        "spectral_error_db": 234.0706421134611
-      },
-      "active/phase_allpass_stage/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 9.729409777249147e-05,
-        "peak_error_db": 9.81471175483857e-05,
-        "spectral_error_db": 278.4485497859541
-      },
-      "active/pmos_source_follower/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.03239025977141972,
-        "peak_error_db": 0.7077196746276858,
-        "spectral_error_db": 138.3816080960245
-      },
-      "active/pnp_common_emitter/clean": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.0002716926967257324,
-        "peak_error_db": 0.05049870180253635,
-        "spectral_error_db": 98.02059360449762
-      },
-      "active/pnp_common_emitter/driven": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.009798236047502157,
-        "peak_error_db": 0.4160241836643127,
-        "spectral_error_db": 82.4665393789962
-      },
-      "active/push_pull_6l6/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.002435585768503539,
-        "peak_error_db": -0.0020592194000844002,
-        "spectral_error_db": 76.83972815707854
-      },
-      "canonical/bjt_diff_pair/linear": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.0006467308262569342,
-        "peak_error_db": -0.0003007447608098305,
-        "spectral_error_db": 96.64719358315472
-      },
-      "canonical/bjt_diff_pair/soft_clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.004143142200601102,
-        "peak_error_db": -0.003009631216999522,
-        "spectral_error_db": 134.289482385533
-      },
-      "canonical/bjt_diff_pair/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.07073270164902727,
-        "peak_error_db": -0.08490454296562021,
-        "spectral_error_db": 184.80472390473136
-      },
-      "canonical/opamp_diode_clipper/linear": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.020904454820649572,
-        "peak_error_db": 0.8053750760255884,
-        "spectral_error_db": 215.43119437581564
-      },
-      "canonical/opamp_diode_clipper/clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.08696312287478455,
-        "peak_error_db": 1.2093310192260778,
-        "spectral_error_db": 208.62284583703988
-      },
-      "canonical/opamp_diode_clipper/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.06597692897928552,
-        "peak_error_db": 1.238680272497255,
-        "spectral_error_db": 119.32847200240174
-      },
-      "canonical/rc_highpass/impulse": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -247.24512595821813,
-        "peak_error_db": -247.56376003707499,
-        "spectral_error_db": 6.139089236967266e-12
-      },
-      "canonical/rc_highpass/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -283.49737935792353,
-        "peak_error_db": -282.6296425996769,
-        "spectral_error_db": 1.4210854715202004e-14
-      },
-      "canonical/rc_highpass/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -279.7430962399892,
-        "peak_error_db": -275.68604209261883,
-        "spectral_error_db": 7.999290119187208e-11
-      },
-      "canonical/rc_lowpass/impulse": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -200.0,
-        "peak_error_db": -200.0,
-        "spectral_error_db": 0.0
-      },
-      "canonical/rc_lowpass/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -307.7483290494035,
-        "peak_error_db": -297.6465757820159,
-        "spectral_error_db": 7.105427357601002e-15
-      },
-      "canonical/rc_lowpass/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -308.25192498419887,
-        "peak_error_db": -298.26313347303994,
-        "spectral_error_db": 1.787725523172412e-11
-      },
-      "canonical/series_rlc/impulse": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -205.57659092559874,
-        "peak_error_db": -206.01185915170265,
-        "spectral_error_db": 5.670699465554208e-10
-      },
-      "canonical/series_rlc/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -287.68994078533564,
-        "peak_error_db": -285.02597308429665,
-        "spectral_error_db": 3.552713678800501e-14
-      },
-      "canonical/series_rlc/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -230.71378817508858,
-        "peak_error_db": -225.93253605759114,
-        "spectral_error_db": 2.936957343990798e-10
-      },
-      "canonical/single_diode/mild_clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -25.642926324876285,
-        "peak_error_db": -26.907758400967566,
-        "spectral_error_db": 217.9508646193105
-      },
-      "canonical/single_diode/hard_clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -40.07663016339973,
-        "peak_error_db": -40.69693534905292,
-        "spectral_error_db": 172.50396104815368
-      },
-      "canonical/single_diode/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -5.215316414757711,
-        "peak_error_db": 0.16041462330067482,
-        "spectral_error_db": 69.28595703829666
-      },
-      "canonical/transformer_load/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -90.6576507406186,
-        "peak_error_db": -90.13821640995168,
-        "spectral_error_db": 0.0002533943766458435
-      },
-      "canonical/transformer_load/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -60.31875714164809,
-        "peak_error_db": -49.81544520731283,
-        "spectral_error_db": 0.052985227655852896
-      },
-      "canonical/twin_t_notch/impulse": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -235.96629225396396,
-        "peak_error_db": -236.17468230022908,
-        "spectral_error_db": 2.665956344571896e-11
-      },
-      "canonical/twin_t_notch/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -242.36476896818613,
-        "peak_error_db": -236.98512950436373,
-        "spectral_error_db": 7.062794793455396e-12
-      },
-      "canonical/twin_t_notch/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -269.10844933346476,
-        "peak_error_db": -262.58338837459775,
-        "spectral_error_db": 1.3330918591236696e-09
-      },
-      "compressor/fet_leveler_level_sweep/level_sweep": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.0029635335084301443,
-        "peak_error_db": 0.0024874731152098053,
-        "spectral_error_db": 245.45427572771578
-      },
-      "compressor/fet_leveler_tone_burst/tone_burst": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.042597455268602244,
-        "peak_error_db": 0.14172361886943433,
-        "spectral_error_db": 153.42064614647165
-      },
-      "eq/pultec_passive_flat/sine_1k": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -76.86845037776214,
-        "peak_error_db": -76.83236769150368,
-        "spectral_error_db": 0.0007505073730413869
-      },
-      "eq/pultec_passive_flat/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -48.34217512879792,
-        "peak_error_db": -45.99445730238145,
-        "spectral_error_db": 1.102055815306727
-      },
-      "eq/pultec_passive_hf_atten/sine_10k": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -46.46054964040236,
-        "peak_error_db": -46.41557103197027,
-        "spectral_error_db": 0.0044291775959806046
-      },
-      "eq/pultec_passive_hf_atten/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -49.92656074108111,
-        "peak_error_db": -48.159405378239065,
-        "spectral_error_db": 0.5467720458732117
-      },
-      "eq/pultec_passive_hf_boost/sine_3k1": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -68.30721856898533,
-        "peak_error_db": -67.95446627380558,
-        "spectral_error_db": 0.002193343781243584
-      },
-      "eq/pultec_passive_hf_boost/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -65.41317897535265,
-        "peak_error_db": -55.27483887148422,
-        "spectral_error_db": 0.1163013551469021
-      },
-      "eq/pultec_passive_lf_boost/sine_60": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -103.72368595035474,
-        "peak_error_db": -102.7655978088216,
-        "spectral_error_db": 2.6779221357742244e-05
-      },
-      "eq/pultec_passive_lf_boost/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -48.319176965630064,
-        "peak_error_db": -45.98927195490226,
-        "spectral_error_db": 1.072838233116471
-      },
-      "eq/pultec_passive_lf_trick/sine_60": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -103.70903661441784,
-        "peak_error_db": -101.9501408259872,
-        "spectral_error_db": 2.749601426899062e-05
-      },
-      "eq/pultec_passive_lf_trick/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -47.78970752571978,
-        "peak_error_db": -46.05545913187869,
-        "spectral_error_db": 2.2381146939519283
-      },
-      "extraction/active_feedback_treble_shelf/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 5.542054841005747,
-        "peak_error_db": 5.543053937249756,
-        "spectral_error_db": 0.947202398285313
-      },
-      "extraction/active_feedback_treble_shelf/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 5.2042804314117515,
-        "peak_error_db": 4.991579261971298,
-        "spectral_error_db": 2.328254771726762
-      },
-      "extraction/mfb_highpass_controlled/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.9067442042063655,
-        "peak_error_db": 0.907250984435696,
-        "spectral_error_db": 3.659403621033782
-      },
-      "extraction/mfb_highpass_controlled/sweep": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.02289419203813234,
-        "peak_error_db": -0.03685180616023415,
-        "spectral_error_db": 40.07285448737882
-      },
-      "extraction/output_wiper_divider/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -99.99969337126963,
-        "peak_error_db": -99.9996826654359,
-        "spectral_error_db": 8.68500588921961e-05
-      },
-      "extraction/passive_loaded_rc_lowpass/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -83.31667286646865,
-        "peak_error_db": -83.22374576284005,
-        "spectral_error_db": 0.0005442127968251498
-      },
-      "extraction/passive_loaded_rc_lowpass/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -77.23359949638552,
-        "peak_error_db": -72.22408537932141,
-        "spectral_error_db": 0.01874498742708397
-      },
-      "extraction/sallen_key_highpass/sine": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 13.39620239609713,
-        "peak_error_db": 13.207280167583928,
-        "spectral_error_db": 11.303198046561295
-      },
-      "extraction/sallen_key_highpass/sweep": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 13.41727773249473,
-        "peak_error_db": 13.063684832964055,
-        "spectral_error_db": 44.57671574158107
-      },
-      "extraction/sallen_key_lowpass/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 5.283822887819203,
-        "peak_error_db": 5.197958406783782,
-        "spectral_error_db": 1.5238330441336103
-      },
-      "extraction/sallen_key_lowpass/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 5.04904019701696,
-        "peak_error_db": 4.595922755275862,
-        "spectral_error_db": 2.852141571770815
-      },
-      "linear/rc_highpass/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -305.4892791360873,
-        "peak_error_db": -297.399421480578,
-        "spectral_error_db": 7.105427357601002e-15
-      },
-      "linear/rc_highpass/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -301.7581586487497,
-        "peak_error_db": -292.24306691819396,
-        "spectral_error_db": 1.8906121113104746e-10
-      },
-      "linear/rc_lowpass/impulse": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -200.0,
-        "peak_error_db": -200.0,
-        "spectral_error_db": 0.0
-      },
-      "linear/rc_lowpass/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -307.7483290494035,
-        "peak_error_db": -297.6465757820159,
-        "spectral_error_db": 7.105427357601002e-15
-      },
-      "linear/rc_lowpass/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -308.25192498419887,
-        "peak_error_db": -298.26313347303994,
-        "spectral_error_db": 1.787725523172412e-11
-      },
-      "linear/resistor_divider/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -317.535006713527,
-        "peak_error_db": -319.0917954038201,
-        "spectral_error_db": 7.105427357601002e-15
-      },
-      "linear/rl_lowpass/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -307.54120930268465,
-        "peak_error_db": -297.6465757820159,
-        "spectral_error_db": 3.552713678800501e-15
-      },
-      "nonlinear/common_cathode_12ax7/clean": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.12238156434792043,
-        "peak_error_db": -0.8048566795895401,
-        "spectral_error_db": 37.54633992780781
-      },
-      "nonlinear/common_cathode_12ax7/driven": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -2.7960525877549176,
-        "peak_error_db": -4.138577216608733,
-        "spectral_error_db": 131.4689863643212
-      },
-      "nonlinear/diode_clipper/low_level": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -21.666575794527105,
-        "peak_error_db": -21.72733818725318,
-        "spectral_error_db": 172.39132594976957
-      },
-      "nonlinear/diode_clipper/clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -2.6162355894399485,
-        "peak_error_db": 5.438934318264841,
-        "spectral_error_db": 143.7938655049
-      },
-      "nonlinear/diode_clipper/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.9181877420186896,
-        "peak_error_db": 7.045685072353366,
-        "spectral_error_db": 41.55321806237133
-      },
-      "nonlinear/diode_no_cap/low_level": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -23.471095204738738,
-        "peak_error_db": -20.266573332677,
-        "spectral_error_db": 172.2388589408055
-      },
-      "nonlinear/diode_no_cap/clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -11.876869841666826,
-        "peak_error_db": -8.720044122698003,
-        "spectral_error_db": 112.5782345463691
-      },
-      "nonlinear/single_diode/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -10.439146875158258,
-        "peak_error_db": -8.305291046169499,
-        "spectral_error_db": 169.99388283496342
-      },
-      "nonlinear/zener_clipper/low_level": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -19.807625606461126,
-        "peak_error_db": -17.553882505048474,
-        "spectral_error_db": 174.81800281291754
-      },
-      "nonlinear/zener_clipper/clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -7.660045418732833,
-        "peak_error_db": 2.5491638523642344,
-        "spectral_error_db": 142.185785685621
-      },
-      "opamp/difference_amp/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -31.618723578071076,
-        "peak_error_db": -16.701031446518737,
-        "spectral_error_db": 202.68669658664322
-      },
-      "opamp/integrator/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 1.911672384336324,
-        "peak_error_db": 2.1962655647819735,
-        "spectral_error_db": 176.7546224468763
-      },
-      "opamp/inverting_gain10/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -31.571562511186837,
-        "peak_error_db": -16.881141651478718,
-        "spectral_error_db": 202.4083784617892
-      },
-      "opamp/noninverting_gain10/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -31.56858532886307,
-        "peak_error_db": -16.881129744393483,
-        "spectral_error_db": 202.4084662566159
-      },
-      "opamp/summing_inverting/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -31.62174228691914,
-        "peak_error_db": -16.701041376911736,
-        "spectral_error_db": 202.6866097136671
-      },
-      "opamp/unity_buffer/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -49.82290025393028,
-        "peak_error_db": -16.681256933781206,
-        "spectral_error_db": 202.7113527104818
-      },
-      "pedals/bigmuff_stage/clean": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 70.22509950007385,
-        "peak_error_db": 50.733017835778924,
-        "spectral_error_db": 116.4203463015956
-      },
-      "pedals/bigmuff_stage/clipping": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 90.20298811453335,
-        "peak_error_db": 70.65716512472419,
-        "spectral_error_db": 116.41953759287671
-      },
-      "pedals/fuzz_core/clean": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 7.68656021238633,
-        "peak_error_db": 1.7786066246196655,
-        "spectral_error_db": 145.4653007224453
-      },
-      "pedals/fuzz_core/saturated": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 26.801107739488458,
-        "peak_error_db": 12.361101401733576,
-        "spectral_error_db": 145.46305753145663
-      },
-      "pedals/rat_clipper/clean": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 5.299040039216294,
-        "peak_error_db": 6.84396161888797,
-        "spectral_error_db": 182.37374094957548
-      },
-      "pedals/rat_clipper/clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 3.3546718932808957,
-        "peak_error_db": 6.146383886453906,
-        "spectral_error_db": 162.83203951791978
-      },
-      "pedals/ts808_clipper/clean": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 8.11040246322005,
-        "peak_error_db": 8.660258876562171,
-        "spectral_error_db": 187.87968431032218
-      },
-      "pedals/ts808_clipper/clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 7.582037237630925,
-        "peak_error_db": 8.43120122551942,
-        "spectral_error_db": 167.6693400645948
-      },
-      "reactive/delay_simple/impulse": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.0,
-        "peak_error_db": 0.0,
-        "spectral_error_db": 496.32373372953003
-      },
-      "reactive/lc_resonant/resonant": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -44.851381829397766,
-        "peak_error_db": -23.431242298071705,
-        "spectral_error_db": 162.12962232003073
-      },
-      "reactive/lc_resonant/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -5.322001348324755,
-        "peak_error_db": 5.3677244324820625,
-        "spectral_error_db": 223.06222148011483
-      },
-      "reactive/transformer_stepdown/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -98.5853302342912,
-        "peak_error_db": -97.85723746463916,
-        "spectral_error_db": 0.00010219605022854239
-      },
-      "reactive/transformer_stepdown/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -59.09539669642791,
-        "peak_error_db": -45.95760826469551,
-        "spectral_error_db": 0.06837809999402111
-      },
-      "reactive/transformer_stepup/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -90.6553772043273,
-        "peak_error_db": -90.16709784292783,
-        "spectral_error_db": 0.00025333650916437023
-      },
-      "stress/dc_stability/silence": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -200.0,
-        "peak_error_db": -200.0,
-        "spectral_error_db": 0.0
-      },
-      "tape/tape_head_saturation/clean": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -72.24152418097074,
-        "peak_error_db": -72.91808160210687,
-        "spectral_error_db": 0.1989314696023996
-      },
-      "tape/tape_head_saturation/saturated": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -69.62030860317297,
-        "peak_error_db": -69.7667969083507,
-        "spectral_error_db": 0.017818481720581758
+      "pass_rate": 0.75,
+      "profiles": {
+        "known_gap": {
+          "total_tests": 27,
+          "passed": 16,
+          "failed": 11,
+          "pending": 0,
+          "pass_rate": 0.5925925925925926
+        },
+        "measured_margin": {
+          "total_tests": 28,
+          "passed": 20,
+          "failed": 8,
+          "pending": 0,
+          "pass_rate": 0.7142857142857143
+        },
+        "pending": {
+          "total_tests": 9,
+          "passed": 8,
+          "failed": 1,
+          "pending": 0,
+          "pass_rate": 0.8888888888888888
+        },
+        "smoke": {
+          "total_tests": 2,
+          "passed": 2,
+          "failed": 0,
+          "pending": 0,
+          "pass_rate": 1.0
+        },
+        "strict": {
+          "total_tests": 30,
+          "passed": 25,
+          "failed": 5,
+          "pending": 0,
+          "pass_rate": 0.8333333333333334
+        }
       }
-    }
-  },
-  {
-    "timestamp": "2026-06-16T00:57:10Z",
-    "git_commit": "bbe8581",
-    "summary": {
-      "total_circuits": 100,
-      "passed": 91,
-      "failed": 9,
-      "wdf_pending": 0,
-      "pass_rate": 0.91
     },
     "circuits": {
       "active/fuzz_face_pnp/clean": {
-        "passed": true,
+        "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": 1.129503275035779,
-        "peak_error_db": 1.4031271154664637,
-        "spectral_error_db": 22.37924423319643
+        "normalized_rms_error_db": 0.00020703401967275362,
+        "peak_error_db": -0.005712939291530726,
+        "spectral_error_db": 17.117831637471966
       },
       "active/fuzz_face_pnp/saturated": {
-        "passed": true,
+        "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": 1.0914929779370375,
-        "peak_error_db": 1.254190341911659,
-        "spectral_error_db": 76.69564770810611
+        "normalized_rms_error_db": 0.019026988518711426,
+        "peak_error_db": 0.1495067243772402,
+        "spectral_error_db": 66.229225241915
       },
       "active/jfet_source_follower/sine": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": 9.466619812406337e-06,
-        "peak_error_db": 0.00026963846730323506,
-        "spectral_error_db": 173.40409378358947
+        "normalized_rms_error_db": -22.42808913910535,
+        "peak_error_db": -19.816772760291038,
+        "spectral_error_db": 30.466603588296806
+      },
+      "active/jfet_source_follower_hot/hot": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": -1.794832841665781,
+        "peak_error_db": 0.9834967817897461,
+        "spectral_error_db": 26.723428785300634
       },
       "active/nmos_common_source/sine": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -0.2787397341406696,
-        "peak_error_db": -0.2192521994588672,
-        "spectral_error_db": 201.5860289511524
+        "normalized_rms_error_db": -10.06790158622846,
+        "peak_error_db": -8.639276639968607,
+        "spectral_error_db": 10.053020998443543
+      },
+      "active/nmos_common_source_hot/hot": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 7.135107959572707,
+        "peak_error_db": 10.156383450229093,
+        "spectral_error_db": 49.51066996739206
       },
       "active/npn_common_emitter/clean": {
-        "passed": true,
+        "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": -0.12158772279640782,
-        "peak_error_db": -0.13151656794250552,
-        "spectral_error_db": 209.53834368525867
+        "normalized_rms_error_db": 0.7959826358981674,
+        "peak_error_db": 7.6111449184573,
+        "spectral_error_db": 19.036829099113234
       },
       "active/npn_common_emitter/driven": {
-        "passed": true,
+        "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": -0.46433510823643226,
-        "peak_error_db": -0.34477753153282775,
-        "spectral_error_db": 203.9500538702725
+        "normalized_rms_error_db": 3.752394816226169,
+        "peak_error_db": 4.712665948515033,
+        "spectral_error_db": 32.84867872636683
       },
       "active/optical_attenuator/sine": {
         "passed": true,
         "wdf_pending": false,
         "normalized_rms_error_db": -47.953736054821746,
         "peak_error_db": -16.65390771946615,
-        "spectral_error_db": 165.68532862081247
+        "spectral_error_db": 0.019216367164915482
       },
-      "active/ota_ca3080/sine": {
-        "passed": true,
+      "active/ota_ca3080/clean": {
+        "passed": false,
         "wdf_pending": false,
         "normalized_rms_error_db": 0.0,
         "peak_error_db": 0.0,
-        "spectral_error_db": 600.4029245924778
+        "spectral_error_db": 0.0
+      },
+      "active/ota_ca3080/hot": {
+        "passed": false,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 0.0,
+        "peak_error_db": 0.0,
+        "spectral_error_db": 0.0
       },
       "active/phase_allpass_stage/sine": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": 9.865944079781685e-05,
-        "peak_error_db": 0.00011448836211010586,
-        "spectral_error_db": 232.47274280107015
+        "normalized_rms_error_db": -2.559522260760254e-06,
+        "peak_error_db": -2.2547426656126562e-06,
+        "spectral_error_db": 0.0
       },
       "active/phase_allpass_stage/sweep": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": 9.729409777249147e-05,
-        "peak_error_db": 9.814711754838569e-05,
-        "spectral_error_db": 274.46296734000686
+        "normalized_rms_error_db": -2.630297502278734e-06,
+        "peak_error_db": -2.2166943248777617e-06,
+        "spectral_error_db": 0.0
       },
       "active/pmos_source_follower/sine": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": 0.03239025977141971,
-        "peak_error_db": 0.7077196746276858,
-        "spectral_error_db": 138.3816080431728
+        "normalized_rms_error_db": -8.831280144584357,
+        "peak_error_db": -7.578029490037777,
+        "spectral_error_db": 18.14729640657214
+      },
+      "active/pmos_source_follower_hot/hot": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": -16.8489887367619,
+        "peak_error_db": -10.400262202320501,
+        "spectral_error_db": 0.6043285348559273
       },
       "active/pnp_common_emitter/clean": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": 0.0002716926967257324,
-        "peak_error_db": 0.05049870180253635,
-        "spectral_error_db": 98.0205936047127
+        "normalized_rms_error_db": 0.00040930976481407455,
+        "peak_error_db": 0.09199293649656246,
+        "spectral_error_db": 96.57563816562995
       },
       "active/pnp_common_emitter/driven": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": 0.009798236047502157,
-        "peak_error_db": 0.4160241836643127,
-        "spectral_error_db": 82.466539379153
+        "normalized_rms_error_db": 0.014684071684504555,
+        "peak_error_db": 0.5479351811084463,
+        "spectral_error_db": 81.06033990553995
       },
       "active/push_pull_6l6/sine": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -0.00243558576850161,
-        "peak_error_db": -0.0020592194000844002,
-        "spectral_error_db": 76.8397281735137
+        "normalized_rms_error_db": 0.004417603090774139,
+        "peak_error_db": 0.053422163464394774,
+        "spectral_error_db": 0.0
+      },
+      "active/si_fb_amp/clean": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 7.709150907504283,
+        "peak_error_db": 9.501136217065945,
+        "spectral_error_db": 49.24930043774175
       },
       "canonical/bjt_diff_pair/linear": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -0.0006467308262569342,
-        "peak_error_db": -0.0003007447608098305,
-        "spectral_error_db": 96.64719358315504
+        "normalized_rms_error_db": -0.000646730836599152,
+        "peak_error_db": -0.00030074476744559756,
+        "spectral_error_db": 4.5266591723424625
       },
       "canonical/bjt_diff_pair/soft_clipping": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -0.004143142200601102,
-        "peak_error_db": -0.003009631216999522,
-        "spectral_error_db": 134.2894824124399
+        "normalized_rms_error_db": -0.00414308007334004,
+        "peak_error_db": -0.0030096419776286434,
+        "spectral_error_db": 76.66388204214397
       },
       "canonical/bjt_diff_pair/sweep": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": 0.07073270164902727,
-        "peak_error_db": -0.08490454296562021,
-        "spectral_error_db": 157.7061522006797
+        "normalized_rms_error_db": 0.0707326917955627,
+        "peak_error_db": -0.08490452956805664,
+        "spectral_error_db": 22.006473796083483
       },
       "canonical/opamp_diode_clipper/linear": {
-        "passed": true,
+        "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": 0.020904454820649572,
-        "peak_error_db": 0.8053750760255886,
-        "spectral_error_db": 215.43119491644063
+        "normalized_rms_error_db": -0.01279485484689982,
+        "peak_error_db": -0.014324311137880125,
+        "spectral_error_db": 56.49213483610969
       },
       "canonical/opamp_diode_clipper/clipping": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": 0.08696312287478455,
-        "peak_error_db": 1.2093310192260778,
-        "spectral_error_db": 208.62284658790318
+        "normalized_rms_error_db": -0.07278316179606008,
+        "peak_error_db": -0.09575035285616278,
+        "spectral_error_db": 40.577077851093165
       },
       "canonical/opamp_diode_clipper/sweep": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": 0.0659769289792855,
-        "peak_error_db": 1.238680272497255,
-        "spectral_error_db": 119.32847200240404
+        "normalized_rms_error_db": -0.027174364159444634,
+        "peak_error_db": -0.004741873088985517,
+        "spectral_error_db": 50.224861979128406
       },
       "canonical/rc_highpass/impulse": {
         "passed": true,
         "wdf_pending": false,
         "normalized_rms_error_db": -247.24512595821813,
         "peak_error_db": -247.56376003707499,
-        "spectral_error_db": 6.0822458181064576e-12
+        "spectral_error_db": 0.0
       },
       "canonical/rc_highpass/sine": {
         "passed": true,
@@ -882,7 +241,7 @@
         "wdf_pending": false,
         "normalized_rms_error_db": -267.20333113102726,
         "peak_error_db": -228.79946226367247,
-        "spectral_error_db": 1.0268763617204968e-10
+        "spectral_error_db": 9.194423000735696e-12
       },
       "canonical/rc_lowpass/impulse": {
         "passed": true,
@@ -903,14 +262,14 @@
         "wdf_pending": false,
         "normalized_rms_error_db": -286.1852667417459,
         "peak_error_db": -260.69113098538725,
-        "spectral_error_db": 1.5333512237702962e-11
+        "spectral_error_db": 5.286437954055145e-12
       },
       "canonical/series_rlc/impulse": {
         "passed": true,
         "wdf_pending": false,
         "normalized_rms_error_db": -205.57659092559874,
         "peak_error_db": -206.01185915170265,
-        "spectral_error_db": 5.670699465554208e-10
+        "spectral_error_db": 0.0
       },
       "canonical/series_rlc/sine": {
         "passed": true,
@@ -924,28 +283,28 @@
         "wdf_pending": false,
         "normalized_rms_error_db": -230.71330484552803,
         "peak_error_db": -225.93253605759114,
-        "spectral_error_db": 2.9749003260803875e-10
+        "spectral_error_db": 1.0891199053730816e-10
       },
       "canonical/single_diode/mild_clipping": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -25.642926324876285,
-        "peak_error_db": -26.907758400967566,
-        "spectral_error_db": 217.9538467840208
+        "normalized_rms_error_db": -25.80971270327472,
+        "peak_error_db": -27.072526178325546,
+        "spectral_error_db": 2.461539336804208
       },
       "canonical/single_diode/hard_clipping": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -40.07663016339973,
-        "peak_error_db": -40.69693534905292,
-        "spectral_error_db": 160.66778415454922
+        "normalized_rms_error_db": -40.242489684198716,
+        "peak_error_db": -40.838342857933796,
+        "spectral_error_db": 5.362441527488642
       },
       "canonical/single_diode/sweep": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -5.215316414757711,
-        "peak_error_db": 0.16041462330067482,
-        "spectral_error_db": 69.28595703831036
+        "normalized_rms_error_db": -5.2186201356946516,
+        "peak_error_db": 0.15761612188957425,
+        "spectral_error_db": 26.27740386668617
       },
       "canonical/transformer_load/sine": {
         "passed": true,
@@ -959,14 +318,14 @@
         "wdf_pending": false,
         "normalized_rms_error_db": -60.31875714164744,
         "peak_error_db": -49.81544520731041,
-        "spectral_error_db": 0.05298522763592928
+        "spectral_error_db": 0.0314109984534241
       },
       "canonical/twin_t_notch/impulse": {
         "passed": true,
         "wdf_pending": false,
         "normalized_rms_error_db": -235.96629225396396,
         "peak_error_db": -236.17468230022908,
-        "spectral_error_db": 2.7114310796605423e-11
+        "spectral_error_db": 0.0
       },
       "canonical/twin_t_notch/sine": {
         "passed": true,
@@ -980,21 +339,231 @@
         "wdf_pending": false,
         "normalized_rms_error_db": -264.9194092381794,
         "peak_error_db": -229.19387720502712,
-        "spectral_error_db": 1.3469616533257067e-09
+        "spectral_error_db": 1.1934275789826643e-10
+      },
+      "compressor/dyna_comp_level_sweep/level_sweep": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 0.00023055284409041754,
+        "peak_error_db": 0.05363274204533576,
+        "spectral_error_db": 0.0
+      },
+      "compressor/dyna_comp_tone_burst/tone_burst": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 0.00029562027587163095,
+        "peak_error_db": 0.0,
+        "spectral_error_db": 0.0
+      },
+      "compressor/fet_leveler_hot/hot": {
+        "passed": false,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 38.7453753482158,
+        "peak_error_db": 26.365418522581834,
+        "spectral_error_db": 0.0
       },
       "compressor/fet_leveler_level_sweep/level_sweep": {
         "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": 0.0029635335084301443,
-        "peak_error_db": 0.002487473115209805,
-        "spectral_error_db": 228.43305875192223
+        "normalized_rms_error_db": 35.00027669980653,
+        "peak_error_db": 3.9714151702194482,
+        "spectral_error_db": 0.0
       },
       "compressor/fet_leveler_tone_burst/tone_burst": {
         "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": 0.042597455268602244,
-        "peak_error_db": 0.1417236188694343,
-        "spectral_error_db": 62.85602161271106
+        "normalized_rms_error_db": 64.96085647518534,
+        "peak_error_db": 39.493337675262225,
+        "spectral_error_db": 0.0
+      },
+      "compressor/la2a_level_sweep/level_sweep": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 0.0,
+        "peak_error_db": 0.0,
+        "spectral_error_db": 0.0
+      },
+      "compressor/la2a_tone_burst/tone_burst": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 0.0,
+        "peak_error_db": 0.0,
+        "spectral_error_db": 0.0
+      },
+      "compressor/opto_leveler_level_sweep/level_sweep": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 0.6906907428330299,
+        "peak_error_db": 0.9290121903762584,
+        "spectral_error_db": 26.75836461605816
+      },
+      "compressor/opto_leveler_tone_burst/tone_burst": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 0.07071173855409532,
+        "peak_error_db": 0.17394663812534375,
+        "spectral_error_db": 44.26715590913193
+      },
+      "compressor/vca_bus_comp_level_sweep/level_sweep": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 3.8798434753359885,
+        "peak_error_db": 1.6742632690465429,
+        "spectral_error_db": 22.223894190750002
+      },
+      "compressor/vca_bus_comp_tone_burst/tone_burst": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 19.475881912308445,
+        "peak_error_db": 19.457332896131746,
+        "spectral_error_db": 18.49402989292929
+      },
+      "drums/606_snare/trigger": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 4.434783900226137,
+        "peak_error_db": 1.6800558041292246,
+        "spectral_error_db": 0.0
+      },
+      "drums/808_clap/trigger": {
+        "passed": false,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 17.797008139268996,
+        "peak_error_db": 21.460220831859157,
+        "spectral_error_db": 0.0
+      },
+      "drums/808_claves/trigger": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 1.3000430417776612,
+        "peak_error_db": 0.7555226121797358,
+        "spectral_error_db": 0.0
+      },
+      "drums/808_closed_hat/trigger": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 0.0038200183398479103,
+        "peak_error_db": 0.007354098320406832,
+        "spectral_error_db": 0.0
+      },
+      "drums/808_cowbell/trigger": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 16.18694257421068,
+        "peak_error_db": 12.991704181545138,
+        "spectral_error_db": 0.0
+      },
+      "drums/808_hi_tom/trigger": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 18.99361510263358,
+        "peak_error_db": 18.443934365203653,
+        "spectral_error_db": 18.510601363063884
+      },
+      "drums/808_kick/trigger": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 2.8277565224271504,
+        "peak_error_db": 1.1111483588311837,
+        "spectral_error_db": 7.843460475816471
+      },
+      "drums/808_kick_decay/trigger_500ms": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 3.6120365011524367,
+        "peak_error_db": 1.1111483588311837,
+        "spectral_error_db": 6.074933688521909
+      },
+      "drums/808_maracas/trigger": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": -0.017188816425681295,
+        "peak_error_db": 0.035554166722062575,
+        "spectral_error_db": 0.0
+      },
+      "drums/808_mid_tom/trigger": {
+        "passed": false,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 18.81647189705115,
+        "peak_error_db": 18.689751908319636,
+        "spectral_error_db": 27.00282215105598
+      },
+      "drums/808_open_hat/trigger": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 0.15506136589534594,
+        "peak_error_db": 0.411313483690651,
+        "spectral_error_db": 0.0
+      },
+      "drums/808_rimshot/trigger": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 16.504496500302885,
+        "peak_error_db": 15.701187059934805,
+        "spectral_error_db": 0.0
+      },
+      "drums/808_snare/trigger": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 3.740992109137001,
+        "peak_error_db": 3.1083433736740087,
+        "spectral_error_db": 0.0
+      },
+      "drums/808_tom/trigger": {
+        "passed": false,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 21.499670962916806,
+        "peak_error_db": 24.67848370134174,
+        "spectral_error_db": 0.0
+      },
+      "drums/909_clap/trigger": {
+        "passed": false,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 17.79631395191206,
+        "peak_error_db": 21.462037722628587,
+        "spectral_error_db": 0.0
+      },
+      "drums/909_hi_tom/trigger": {
+        "passed": false,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 24.689564282668073,
+        "peak_error_db": 25.954851809068348,
+        "spectral_error_db": 0.0
+      },
+      "drums/909_kick/trigger": {
+        "passed": false,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 28.380330001462507,
+        "peak_error_db": 29.497907979285408,
+        "spectral_error_db": 28.438362275426442
+      },
+      "drums/909_lo_tom/trigger": {
+        "passed": false,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 24.498310564185118,
+        "peak_error_db": 25.753080390030266,
+        "spectral_error_db": 24.5033979385299
+      },
+      "drums/909_mid_tom/trigger": {
+        "passed": false,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 24.27322555572968,
+        "peak_error_db": 25.46761735978414,
+        "spectral_error_db": 24.333780638047628
+      },
+      "drums/909_rim/trigger": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 14.62596919559038,
+        "peak_error_db": 15.69147706998736,
+        "spectral_error_db": 0.0
+      },
+      "drums/909_snare/trigger": {
+        "passed": true,
+        "wdf_pending": false,
+        "normalized_rms_error_db": 3.040831138679496,
+        "peak_error_db": 1.3718743812302714,
+        "spectral_error_db": 0.0
       },
       "eq/pultec_passive_flat/sine_1k": {
         "passed": true,
@@ -1008,7 +577,7 @@
         "wdf_pending": false,
         "normalized_rms_error_db": -48.342175128798104,
         "peak_error_db": -45.9944573023816,
-        "spectral_error_db": 1.1020558153122408
+        "spectral_error_db": 0.0
       },
       "eq/pultec_passive_hf_atten/sine_10k": {
         "passed": true,
@@ -1022,7 +591,7 @@
         "wdf_pending": false,
         "normalized_rms_error_db": -49.92656074108098,
         "peak_error_db": -48.159405378239654,
-        "spectral_error_db": 0.5467720458336487
+        "spectral_error_db": 0.0
       },
       "eq/pultec_passive_hf_boost/sine_3k1": {
         "passed": true,
@@ -1036,63 +605,63 @@
         "wdf_pending": false,
         "normalized_rms_error_db": -65.41317897535252,
         "peak_error_db": -55.27483887148694,
-        "spectral_error_db": 0.11630135515304119
+        "spectral_error_db": 0.009374088562054794
       },
       "eq/pultec_passive_lf_boost/sine_60": {
         "passed": true,
         "wdf_pending": false,
         "normalized_rms_error_db": -103.72368595027724,
         "peak_error_db": -102.7655978088216,
-        "spectral_error_db": 2.67792213719531e-05
+        "spectral_error_db": 2.617682511640851e-05
       },
       "eq/pultec_passive_lf_boost/sweep": {
         "passed": true,
         "wdf_pending": false,
         "normalized_rms_error_db": -48.31917696563024,
         "peak_error_db": -45.98927195490226,
-        "spectral_error_db": 1.0728382330972863
+        "spectral_error_db": 0.0
       },
       "eq/pultec_passive_lf_trick/sine_60": {
         "passed": true,
         "wdf_pending": false,
         "normalized_rms_error_db": -103.70903661457575,
         "peak_error_db": -101.9501408259872,
-        "spectral_error_db": 2.749601426899062e-05
+        "spectral_error_db": 2.68767866913322e-05
       },
       "eq/pultec_passive_lf_trick/sweep": {
         "passed": true,
         "wdf_pending": false,
         "normalized_rms_error_db": -47.789707525719805,
         "peak_error_db": -46.05545913187869,
-        "spectral_error_db": 2.238114693982652
+        "spectral_error_db": 0.0
       },
       "extraction/active_feedback_treble_shelf/sine": {
-        "passed": true,
+        "passed": false,
         "wdf_pending": false,
         "normalized_rms_error_db": 5.542054841005747,
         "peak_error_db": 5.543053937249756,
         "spectral_error_db": 0.9472023982853273
       },
       "extraction/active_feedback_treble_shelf/sweep": {
-        "passed": true,
+        "passed": false,
         "wdf_pending": false,
         "normalized_rms_error_db": 5.204280431411751,
         "peak_error_db": 4.991579261971297,
-        "spectral_error_db": 2.3282547717236355
+        "spectral_error_db": 2.2343841649199163
       },
       "extraction/mfb_highpass_controlled/sine": {
-        "passed": true,
+        "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": 0.9067442042063655,
-        "peak_error_db": 0.907250984435696,
-        "spectral_error_db": 3.659403621033782
+        "normalized_rms_error_db": 6.011708365917857,
+        "peak_error_db": 6.01065469728126,
+        "spectral_error_db": 0.016396147655903803
       },
       "extraction/mfb_highpass_controlled/sweep": {
         "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": -0.022894192038132342,
-        "peak_error_db": -0.03685180616023415,
-        "spectral_error_db": 40.07285448730934
+        "normalized_rms_error_db": 5.527690332530801,
+        "peak_error_db": 4.898636784967393,
+        "spectral_error_db": 10.004900113330464
       },
       "extraction/output_wiper_divider/sine": {
         "passed": true,
@@ -1113,49 +682,49 @@
         "wdf_pending": false,
         "normalized_rms_error_db": -77.23359949638551,
         "peak_error_db": -72.22408537933288,
-        "spectral_error_db": 0.01874498742810715
+        "spectral_error_db": 0.004031110724355358
       },
       "extraction/sallen_key_highpass/sine": {
         "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": 13.396202396097133,
-        "peak_error_db": 13.207280167584067,
-        "spectral_error_db": 11.30319804656127
+        "normalized_rms_error_db": 3.722013188617092,
+        "peak_error_db": 2.8424230672563238,
+        "spectral_error_db": 3.224663592980967
       },
       "extraction/sallen_key_highpass/sweep": {
         "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": 13.417277732494723,
-        "peak_error_db": 13.063684832963991,
-        "spectral_error_db": 44.57671574158374
+        "normalized_rms_error_db": 6.906833309897259,
+        "peak_error_db": 11.569543537887254,
+        "spectral_error_db": 26.50852004258084
       },
       "extraction/sallen_key_lowpass/sine": {
-        "passed": true,
+        "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": 5.283822887819203,
-        "peak_error_db": 5.197958406783785,
-        "spectral_error_db": 1.5238330441336032
+        "normalized_rms_error_db": 6.005518630021448,
+        "peak_error_db": 6.000568834726057,
+        "spectral_error_db": 0.030043172940835916
       },
       "extraction/sallen_key_lowpass/sweep": {
-        "passed": true,
+        "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": 5.049040197016956,
-        "peak_error_db": 4.5959227552758595,
-        "spectral_error_db": 2.8521415717519574
+        "normalized_rms_error_db": 5.997932856781548,
+        "peak_error_db": 5.981906368728838,
+        "spectral_error_db": 0.09206556478906691
       },
       "linear/rc_highpass/sine": {
         "passed": true,
         "wdf_pending": false,
         "normalized_rms_error_db": -305.49102466662157,
         "peak_error_db": -297.399421480578,
-        "spectral_error_db": 3.552713678800501e-15
+        "spectral_error_db": 0.0
       },
       "linear/rc_highpass/sweep": {
         "passed": true,
         "wdf_pending": false,
         "normalized_rms_error_db": -267.7418433780411,
         "peak_error_db": -228.79684754775485,
-        "spectral_error_db": 1.773088342815754e-10
+        "spectral_error_db": 9.279688129026908e-12
       },
       "linear/rc_lowpass/impulse": {
         "passed": true,
@@ -1176,7 +745,7 @@
         "wdf_pending": false,
         "normalized_rms_error_db": -286.1852667417459,
         "peak_error_db": -260.69113098538725,
-        "spectral_error_db": 1.5333512237702962e-11
+        "spectral_error_db": 5.286437954055145e-12
       },
       "linear/resistor_divider/sine": {
         "passed": true,
@@ -1195,191 +764,191 @@
       "nonlinear/common_cathode_12ax7/clean": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -0.12238156434792041,
-        "peak_error_db": -0.8048566795895401,
-        "spectral_error_db": 37.54633992780782
+        "normalized_rms_error_db": -0.12263105177565073,
+        "peak_error_db": -0.8050491730757665,
+        "spectral_error_db": 37.55037787480218
       },
       "nonlinear/common_cathode_12ax7/driven": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -2.796052587754913,
-        "peak_error_db": -4.1385772166087325,
-        "spectral_error_db": 131.46898621237295
+        "normalized_rms_error_db": -2.799164980598664,
+        "peak_error_db": -4.1341448405965515,
+        "spectral_error_db": 29.233047832170307
       },
       "nonlinear/diode_clipper/low_level": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -21.666575794527105,
-        "peak_error_db": -21.72733818725318,
-        "spectral_error_db": 169.2909237089556
+        "normalized_rms_error_db": -21.66583899798132,
+        "peak_error_db": -21.72733813452777,
+        "spectral_error_db": 21.354201825682196
       },
       "nonlinear/diode_clipper/clipping": {
-        "passed": true,
+        "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": -2.6162355894399485,
-        "peak_error_db": 5.4389343182648435,
-        "spectral_error_db": 143.79386352530352
+        "normalized_rms_error_db": -2.6117519721230753,
+        "peak_error_db": 5.441375895145592,
+        "spectral_error_db": 15.187523021464173
       },
       "nonlinear/diode_clipper/sweep": {
-        "passed": true,
+        "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": -0.9181877420186917,
-        "peak_error_db": 7.045685072353365,
-        "spectral_error_db": 39.378700520139915
+        "normalized_rms_error_db": -0.9144421637937094,
+        "peak_error_db": 7.047892448484684,
+        "spectral_error_db": 30.112566660896306
       },
       "nonlinear/diode_no_cap/low_level": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -23.471095204738738,
-        "peak_error_db": -20.266573332676995,
-        "spectral_error_db": 169.33255446656898
+        "normalized_rms_error_db": -23.469944246359013,
+        "peak_error_db": -20.26657339030797,
+        "spectral_error_db": 21.084833010435453
       },
       "nonlinear/diode_no_cap/clipping": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -11.876869841666826,
-        "peak_error_db": -8.720044122698003,
-        "spectral_error_db": 112.57823476551613
+        "normalized_rms_error_db": -11.856146913725736,
+        "peak_error_db": -8.720018019045357,
+        "spectral_error_db": 19.955716029271073
       },
       "nonlinear/single_diode/sine": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -10.439146875158261,
+        "normalized_rms_error_db": -10.44270239209187,
         "peak_error_db": -8.305291046169499,
-        "spectral_error_db": 167.14534865791768
+        "spectral_error_db": 10.474990819482173
       },
       "nonlinear/zener_clipper/low_level": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -19.807625606461123,
-        "peak_error_db": -17.553882505048442,
-        "spectral_error_db": 172.1734135562859
+        "normalized_rms_error_db": -19.826778834853663,
+        "peak_error_db": -17.576007969101333,
+        "spectral_error_db": 25.420128144494726
       },
       "nonlinear/zener_clipper/clipping": {
-        "passed": true,
+        "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": -7.660045418732833,
-        "peak_error_db": 2.5491638523642344,
-        "spectral_error_db": 142.18578611454024
+        "normalized_rms_error_db": -7.663741147029876,
+        "peak_error_db": 2.55043661165593,
+        "spectral_error_db": 26.47093777013834
       },
       "opamp/difference_amp/sine": {
         "passed": true,
         "wdf_pending": false,
         "normalized_rms_error_db": -31.618723578071076,
         "peak_error_db": -16.701031446518737,
-        "spectral_error_db": 196.31982576614138
+        "spectral_error_db": 0.21650984301798815
       },
       "opamp/integrator/sine": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": 1.911672384336324,
-        "peak_error_db": 2.1962655647819735,
-        "spectral_error_db": 176.754622552553
+        "normalized_rms_error_db": 5.61898513334408,
+        "peak_error_db": 5.465474459963193,
+        "spectral_error_db": 1.0927941343577245
       },
       "opamp/inverting_gain10/sine": {
         "passed": true,
         "wdf_pending": false,
         "normalized_rms_error_db": -31.571562511186837,
         "peak_error_db": -16.881141651478718,
-        "spectral_error_db": 196.22523658045975
+        "spectral_error_db": 0.21597525113143945
       },
       "opamp/noninverting_gain10/sine": {
         "passed": true,
         "wdf_pending": false,
         "normalized_rms_error_db": -31.568585328863072,
         "peak_error_db": -16.881129744393483,
-        "spectral_error_db": 196.2253235651835
+        "spectral_error_db": 0.21606210084037514
       },
       "opamp/summing_inverting/sine": {
         "passed": true,
         "wdf_pending": false,
         "normalized_rms_error_db": -31.62174228691914,
         "peak_error_db": -16.701041376911736,
-        "spectral_error_db": 196.31973860789094
+        "spectral_error_db": 0.21642298602088061
       },
       "opamp/unity_buffer/sine": {
         "passed": true,
         "wdf_pending": false,
         "normalized_rms_error_db": -49.82290025393028,
         "peak_error_db": -16.681256933781206,
-        "spectral_error_db": 196.33107727760864
+        "spectral_error_db": 0.019276732703453092
       },
       "pedals/bigmuff_stage/clean": {
         "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": 70.22509950007385,
-        "peak_error_db": 50.733017835778924,
-        "spectral_error_db": 113.18941924844546
+        "normalized_rms_error_db": 70.22509939751627,
+        "peak_error_db": 50.73301768910439,
+        "spectral_error_db": 0.0
       },
       "pedals/bigmuff_stage/clipping": {
         "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": 90.20298811453335,
-        "peak_error_db": 70.65716512472419,
-        "spectral_error_db": 113.1801685287532
+        "normalized_rms_error_db": 90.20298155849842,
+        "peak_error_db": 70.65714183620938,
+        "spectral_error_db": 0.0
       },
       "pedals/fuzz_core/clean": {
         "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": 7.68656021238633,
-        "peak_error_db": 1.7786066246196655,
-        "spectral_error_db": 139.31740885775113
+        "normalized_rms_error_db": 7.686560076271279,
+        "peak_error_db": 1.7786065722690672,
+        "spectral_error_db": 0.0
       },
       "pedals/fuzz_core/saturated": {
         "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": 26.801107739488458,
-        "peak_error_db": 12.361101401733576,
-        "spectral_error_db": 138.21583772671892
+        "normalized_rms_error_db": 26.801101000514223,
+        "peak_error_db": 12.361083873019334,
+        "spectral_error_db": 0.0
       },
       "pedals/rat_clipper/clean": {
-        "passed": true,
+        "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": 5.299040039216294,
-        "peak_error_db": 6.8439616188879695,
-        "spectral_error_db": 162.83709799095388
+        "normalized_rms_error_db": 5.643281789987848,
+        "peak_error_db": 6.932188887581465,
+        "spectral_error_db": 48.00489405451999
       },
       "pedals/rat_clipper/clipping": {
-        "passed": true,
+        "passed": false,
         "wdf_pending": false,
-        "normalized_rms_error_db": 3.354671893280895,
-        "peak_error_db": 6.146383886453906,
-        "spectral_error_db": 149.3606744285679
+        "normalized_rms_error_db": 3.6689938861332765,
+        "peak_error_db": 6.164174631350495,
+        "spectral_error_db": 40.747322436120946
       },
       "pedals/ts808_clipper/clean": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": 8.11040246322005,
-        "peak_error_db": 8.66025887656217,
-        "spectral_error_db": 187.87961658431036
+        "normalized_rms_error_db": -23.05070430366246,
+        "peak_error_db": -17.51937367666423,
+        "spectral_error_db": 3.359142710631076
       },
       "pedals/ts808_clipper/clipping": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": 7.582037237630925,
-        "peak_error_db": 8.43120122551942,
-        "spectral_error_db": 150.83491375785997
+        "normalized_rms_error_db": -18.627040447366532,
+        "peak_error_db": -5.968788955395526,
+        "spectral_error_db": 0.5340359401526911
       },
       "reactive/delay_simple/impulse": {
         "passed": true,
         "wdf_pending": false,
         "normalized_rms_error_db": 0.0,
         "peak_error_db": 0.0,
-        "spectral_error_db": 496.32373372953003
+        "spectral_error_db": 0.0
       },
       "reactive/lc_resonant/resonant": {
         "passed": true,
         "wdf_pending": false,
         "normalized_rms_error_db": -44.851381829397766,
         "peak_error_db": -23.431242298071705,
-        "spectral_error_db": 162.1296202500934
+        "spectral_error_db": 0.05215740330169183
       },
       "reactive/lc_resonant/sweep": {
-        "passed": true,
+        "passed": false,
         "wdf_pending": false,
         "normalized_rms_error_db": -5.322001348324758,
         "peak_error_db": 5.367724432482058,
-        "spectral_error_db": 195.96442689407127
+        "spectral_error_db": 23.146822949474227
       },
       "reactive/transformer_stepdown/sine": {
         "passed": true,
@@ -1393,7 +962,7 @@
         "wdf_pending": false,
         "normalized_rms_error_db": -59.09539669642737,
         "peak_error_db": -45.957608264664565,
-        "spectral_error_db": 0.06837809994598842
+        "spectral_error_db": 0.027448225647333402
       },
       "reactive/transformer_stepup/sine": {
         "passed": true,
@@ -1414,7 +983,7 @@
         "wdf_pending": false,
         "normalized_rms_error_db": -72.24152418112905,
         "peak_error_db": -72.9180816020399,
-        "spectral_error_db": 0.1989314705208045
+        "spectral_error_db": 0.015468406411343949
       },
       "tape/tape_head_saturation/saturated": {
         "passed": true,
@@ -1422,719 +991,69 @@
         "normalized_rms_error_db": -69.62030860317263,
         "peak_error_db": -69.7667969083507,
         "spectral_error_db": 0.017818481719586998
-      }
-    }
-  },
-  {
-    "timestamp": "2026-06-16T02:33:44Z",
-    "git_commit": "71aa3bb",
-    "summary": {
-      "total_circuits": 100,
-      "passed": 91,
-      "failed": 9,
-      "wdf_pending": 0,
-      "pass_rate": 0.91
-    },
-    "circuits": {
-      "active/fuzz_face_pnp/clean": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 1.129503275035779,
-        "peak_error_db": 1.4031271154664637,
-        "spectral_error_db": 22.37924423319643
-      },
-      "active/fuzz_face_pnp/saturated": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 1.0914929779370375,
-        "peak_error_db": 1.254190341911659,
-        "spectral_error_db": 76.69564770810611
-      },
-      "active/jfet_source_follower/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 9.466619812406337e-06,
-        "peak_error_db": 0.00026963846730323506,
-        "spectral_error_db": 173.40409378358947
-      },
-      "active/nmos_common_source/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.2787397341406696,
-        "peak_error_db": -0.2192521994588672,
-        "spectral_error_db": 201.5860289511524
-      },
-      "active/npn_common_emitter/clean": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.12158772279640782,
-        "peak_error_db": -0.13151656794250552,
-        "spectral_error_db": 209.53834368525867
-      },
-      "active/npn_common_emitter/driven": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.46433510823643226,
-        "peak_error_db": -0.34477753153282775,
-        "spectral_error_db": 203.9500538702725
-      },
-      "active/optical_attenuator/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -47.953736054821746,
-        "peak_error_db": -16.65390771946615,
-        "spectral_error_db": 165.68532862081247
-      },
-      "active/ota_ca3080/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.0,
-        "peak_error_db": 0.0,
-        "spectral_error_db": 600.4029245924778
-      },
-      "active/phase_allpass_stage/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 9.865944079781685e-05,
-        "peak_error_db": 0.00011448836211010586,
-        "spectral_error_db": 232.47274280107015
-      },
-      "active/phase_allpass_stage/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 9.729409777249147e-05,
-        "peak_error_db": 9.814711754838569e-05,
-        "spectral_error_db": 274.46296734000686
-      },
-      "active/pmos_source_follower/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.03239025977141971,
-        "peak_error_db": 0.7077196746276858,
-        "spectral_error_db": 138.3816080431728
-      },
-      "active/pnp_common_emitter/clean": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.0002716926967257324,
-        "peak_error_db": 0.05049870180253635,
-        "spectral_error_db": 98.0205936047127
-      },
-      "active/pnp_common_emitter/driven": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.009798236047502157,
-        "peak_error_db": 0.4160241836643127,
-        "spectral_error_db": 82.466539379153
-      },
-      "active/push_pull_6l6/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.00243558576850161,
-        "peak_error_db": -0.0020592194000844002,
-        "spectral_error_db": 76.8397281735137
-      },
-      "canonical/bjt_diff_pair/linear": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.0006467308262569342,
-        "peak_error_db": -0.0003007447608098305,
-        "spectral_error_db": 96.64719358315504
-      },
-      "canonical/bjt_diff_pair/soft_clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.004143142200601102,
-        "peak_error_db": -0.003009631216999522,
-        "spectral_error_db": 134.2894824124399
-      },
-      "canonical/bjt_diff_pair/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.07073270164902727,
-        "peak_error_db": -0.08490454296562021,
-        "spectral_error_db": 157.7061522006797
-      },
-      "canonical/opamp_diode_clipper/linear": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.020904454820649572,
-        "peak_error_db": 0.8053750760255886,
-        "spectral_error_db": 215.43119491644063
-      },
-      "canonical/opamp_diode_clipper/clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.08696312287478455,
-        "peak_error_db": 1.2093310192260778,
-        "spectral_error_db": 208.62284658790318
-      },
-      "canonical/opamp_diode_clipper/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.0659769289792855,
-        "peak_error_db": 1.238680272497255,
-        "spectral_error_db": 119.32847200240404
-      },
-      "canonical/rc_highpass/impulse": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -247.24512595821813,
-        "peak_error_db": -247.56376003707499,
-        "spectral_error_db": 6.0822458181064576e-12
-      },
-      "canonical/rc_highpass/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -283.4976049228855,
-        "peak_error_db": -282.5630837326983,
-        "spectral_error_db": 1.4210854715202004e-14
-      },
-      "canonical/rc_highpass/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -267.20333113102726,
-        "peak_error_db": -228.79946226367247,
-        "spectral_error_db": 1.0268763617204968e-10
-      },
-      "canonical/rc_lowpass/impulse": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -200.0,
-        "peak_error_db": -200.0,
-        "spectral_error_db": 0.0
-      },
-      "canonical/rc_lowpass/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -307.75174230416224,
-        "peak_error_db": -297.6465757820159,
-        "spectral_error_db": 7.105427357601002e-15
-      },
-      "canonical/rc_lowpass/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -286.1852667417459,
-        "peak_error_db": -260.69113098538725,
-        "spectral_error_db": 1.5333512237702962e-11
-      },
-      "canonical/series_rlc/impulse": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -205.57659092559874,
-        "peak_error_db": -206.01185915170265,
-        "spectral_error_db": 5.670699465554208e-10
-      },
-      "canonical/series_rlc/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -287.68873684801315,
-        "peak_error_db": -285.02597308429665,
-        "spectral_error_db": 3.552713678800501e-14
-      },
-      "canonical/series_rlc/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -230.71330484552803,
-        "peak_error_db": -225.93253605759114,
-        "spectral_error_db": 2.9749003260803875e-10
-      },
-      "canonical/single_diode/mild_clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -25.642926324876285,
-        "peak_error_db": -26.907758400967566,
-        "spectral_error_db": 217.9538467840208
-      },
-      "canonical/single_diode/hard_clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -40.07663016339973,
-        "peak_error_db": -40.69693534905292,
-        "spectral_error_db": 160.66778415454922
-      },
-      "canonical/single_diode/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -5.215316414757711,
-        "peak_error_db": 0.16041462330067482,
-        "spectral_error_db": 69.28595703831036
-      },
-      "canonical/transformer_load/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -90.65765074061818,
-        "peak_error_db": -90.13821640995168,
-        "spectral_error_db": 0.0002533943766458435
-      },
-      "canonical/transformer_load/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -60.31875714164744,
-        "peak_error_db": -49.81544520731041,
-        "spectral_error_db": 0.05298522763592928
-      },
-      "canonical/twin_t_notch/impulse": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -235.96629225396396,
-        "peak_error_db": -236.17468230022908,
-        "spectral_error_db": 2.7114310796605423e-11
-      },
-      "canonical/twin_t_notch/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -242.3641259611578,
-        "peak_error_db": -236.97362501309502,
-        "spectral_error_db": 7.077005648170598e-12
-      },
-      "canonical/twin_t_notch/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -264.9194092381794,
-        "peak_error_db": -229.19387720502712,
-        "spectral_error_db": 1.3469616533257067e-09
-      },
-      "compressor/fet_leveler_level_sweep/level_sweep": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.0029635335084301443,
-        "peak_error_db": 0.002487473115209805,
-        "spectral_error_db": 228.43305875192223
-      },
-      "compressor/fet_leveler_tone_burst/tone_burst": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.042597455268602244,
-        "peak_error_db": 0.1417236188694343,
-        "spectral_error_db": 62.85602161271106
-      },
-      "eq/pultec_passive_flat/sine_1k": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -76.86845037776237,
-        "peak_error_db": -76.83236769150368,
-        "spectral_error_db": 0.0007505073730271761
-      },
-      "eq/pultec_passive_flat/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -48.342175128798104,
-        "peak_error_db": -45.9944573023816,
-        "spectral_error_db": 1.1020558153122408
-      },
-      "eq/pultec_passive_hf_atten/sine_10k": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -46.460549640402355,
-        "peak_error_db": -46.415571031970266,
-        "spectral_error_db": 0.0044291775959806046
-      },
-      "eq/pultec_passive_hf_atten/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -49.92656074108098,
-        "peak_error_db": -48.159405378239654,
-        "spectral_error_db": 0.5467720458336487
-      },
-      "eq/pultec_passive_hf_boost/sine_3k1": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -68.30721856898535,
-        "peak_error_db": -67.95446627380558,
-        "spectral_error_db": 0.002193343781243584
-      },
-      "eq/pultec_passive_hf_boost/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -65.41317897535252,
-        "peak_error_db": -55.27483887148694,
-        "spectral_error_db": 0.11630135515304119
-      },
-      "eq/pultec_passive_lf_boost/sine_60": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -103.72368595027724,
-        "peak_error_db": -102.7655978088216,
-        "spectral_error_db": 2.67792213719531e-05
-      },
-      "eq/pultec_passive_lf_boost/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -48.31917696563024,
-        "peak_error_db": -45.98927195490226,
-        "spectral_error_db": 1.0728382330972863
-      },
-      "eq/pultec_passive_lf_trick/sine_60": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -103.70903661457575,
-        "peak_error_db": -101.9501408259872,
-        "spectral_error_db": 2.749601426899062e-05
-      },
-      "eq/pultec_passive_lf_trick/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -47.789707525719805,
-        "peak_error_db": -46.05545913187869,
-        "spectral_error_db": 2.238114693982652
-      },
-      "extraction/active_feedback_treble_shelf/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 5.542054841005747,
-        "peak_error_db": 5.543053937249756,
-        "spectral_error_db": 0.9472023982853273
-      },
-      "extraction/active_feedback_treble_shelf/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 5.204280431411751,
-        "peak_error_db": 4.991579261971297,
-        "spectral_error_db": 2.3282547717236355
-      },
-      "extraction/mfb_highpass_controlled/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 0.9067442042063655,
-        "peak_error_db": 0.907250984435696,
-        "spectral_error_db": 3.659403621033782
-      },
-      "extraction/mfb_highpass_controlled/sweep": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.022894192038132342,
-        "peak_error_db": -0.03685180616023415,
-        "spectral_error_db": 40.07285448730934
-      },
-      "extraction/output_wiper_divider/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -99.99969337126936,
-        "peak_error_db": -99.9996826654359,
-        "spectral_error_db": 8.685005888509068e-05
-      },
-      "extraction/passive_loaded_rc_lowpass/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -83.31667286646875,
-        "peak_error_db": -83.22374576284005,
-        "spectral_error_db": 0.0005442127968251498
-      },
-      "extraction/passive_loaded_rc_lowpass/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -77.23359949638551,
-        "peak_error_db": -72.22408537933288,
-        "spectral_error_db": 0.01874498742810715
-      },
-      "extraction/sallen_key_highpass/sine": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 13.396202396097133,
-        "peak_error_db": 13.207280167584067,
-        "spectral_error_db": 11.30319804656127
-      },
-      "extraction/sallen_key_highpass/sweep": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 13.417277732494723,
-        "peak_error_db": 13.063684832963991,
-        "spectral_error_db": 44.57671574158374
-      },
-      "extraction/sallen_key_lowpass/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 5.283822887819203,
-        "peak_error_db": 5.197958406783785,
-        "spectral_error_db": 1.5238330441336032
-      },
-      "extraction/sallen_key_lowpass/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 5.049040197016956,
-        "peak_error_db": 4.5959227552758595,
-        "spectral_error_db": 2.8521415717519574
-      },
-      "linear/rc_highpass/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -305.49102466662157,
-        "peak_error_db": -297.399421480578,
-        "spectral_error_db": 3.552713678800501e-15
-      },
-      "linear/rc_highpass/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -267.7418433780411,
-        "peak_error_db": -228.79684754775485,
-        "spectral_error_db": 1.773088342815754e-10
-      },
-      "linear/rc_lowpass/impulse": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -200.0,
-        "peak_error_db": -200.0,
-        "spectral_error_db": 0.0
-      },
-      "linear/rc_lowpass/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -307.75174230416224,
-        "peak_error_db": -297.6465757820159,
-        "spectral_error_db": 7.105427357601002e-15
-      },
-      "linear/rc_lowpass/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -286.1852667417459,
-        "peak_error_db": -260.69113098538725,
-        "spectral_error_db": 1.5333512237702962e-11
-      },
-      "linear/resistor_divider/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -317.308842928145,
-        "peak_error_db": -313.07119549054045,
-        "spectral_error_db": 7.105427357601002e-15
-      },
-      "linear/rl_lowpass/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -307.5382330376299,
-        "peak_error_db": -297.6465757820159,
-        "spectral_error_db": 1.7763568394002505e-15
-      },
-      "nonlinear/common_cathode_12ax7/clean": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.12238156434792041,
-        "peak_error_db": -0.8048566795895401,
-        "spectral_error_db": 37.54633992780782
-      },
-      "nonlinear/common_cathode_12ax7/driven": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -2.796052587754913,
-        "peak_error_db": -4.1385772166087325,
-        "spectral_error_db": 131.46898621237295
-      },
-      "nonlinear/diode_clipper/low_level": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -21.666575794527105,
-        "peak_error_db": -21.72733818725318,
-        "spectral_error_db": 169.2909237089556
-      },
-      "nonlinear/diode_clipper/clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -2.6162355894399485,
-        "peak_error_db": 5.4389343182648435,
-        "spectral_error_db": 143.79386352530352
-      },
-      "nonlinear/diode_clipper/sweep": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -0.9181877420186917,
-        "peak_error_db": 7.045685072353365,
-        "spectral_error_db": 39.378700520139915
-      },
-      "nonlinear/diode_no_cap/low_level": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -23.471095204738738,
-        "peak_error_db": -20.266573332676995,
-        "spectral_error_db": 169.33255446656898
-      },
-      "nonlinear/diode_no_cap/clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -11.876869841666826,
-        "peak_error_db": -8.720044122698003,
-        "spectral_error_db": 112.57823476551613
-      },
-      "nonlinear/single_diode/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -10.439146875158261,
-        "peak_error_db": -8.305291046169499,
-        "spectral_error_db": 167.14534865791768
-      },
-      "nonlinear/zener_clipper/low_level": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -19.807625606461123,
-        "peak_error_db": -17.553882505048442,
-        "spectral_error_db": 172.1734135562859
-      },
-      "nonlinear/zener_clipper/clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -7.660045418732833,
-        "peak_error_db": 2.5491638523642344,
-        "spectral_error_db": 142.18578611454024
-      },
-      "opamp/difference_amp/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -31.618723578071076,
-        "peak_error_db": -16.701031446518737,
-        "spectral_error_db": 196.31982576614138
-      },
-      "opamp/integrator/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 1.911672384336324,
-        "peak_error_db": 2.1962655647819735,
-        "spectral_error_db": 176.754622552553
-      },
-      "opamp/inverting_gain10/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -31.571562511186837,
-        "peak_error_db": -16.881141651478718,
-        "spectral_error_db": 196.22523658045975
-      },
-      "opamp/noninverting_gain10/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -31.568585328863072,
-        "peak_error_db": -16.881129744393483,
-        "spectral_error_db": 196.2253235651835
-      },
-      "opamp/summing_inverting/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -31.62174228691914,
-        "peak_error_db": -16.701041376911736,
-        "spectral_error_db": 196.31973860789094
-      },
-      "opamp/unity_buffer/sine": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": -49.82290025393028,
-        "peak_error_db": -16.681256933781206,
-        "spectral_error_db": 196.33107727760864
-      },
-      "pedals/bigmuff_stage/clean": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 70.22509950007385,
-        "peak_error_db": 50.733017835778924,
-        "spectral_error_db": 113.18941924844546
-      },
-      "pedals/bigmuff_stage/clipping": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 90.20298811453335,
-        "peak_error_db": 70.65716512472419,
-        "spectral_error_db": 113.1801685287532
-      },
-      "pedals/fuzz_core/clean": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 7.68656021238633,
-        "peak_error_db": 1.7786066246196655,
-        "spectral_error_db": 139.31740885775113
-      },
-      "pedals/fuzz_core/saturated": {
-        "passed": false,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 26.801107739488458,
-        "peak_error_db": 12.361101401733576,
-        "spectral_error_db": 138.21583772671892
-      },
-      "pedals/rat_clipper/clean": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 5.299040039216294,
-        "peak_error_db": 6.8439616188879695,
-        "spectral_error_db": 162.83709799095388
-      },
-      "pedals/rat_clipper/clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 3.354671893280895,
-        "peak_error_db": 6.146383886453906,
-        "spectral_error_db": 149.3606744285679
-      },
-      "pedals/ts808_clipper/clean": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 8.11040246322005,
-        "peak_error_db": 8.66025887656217,
-        "spectral_error_db": 187.87961658431036
-      },
-      "pedals/ts808_clipper/clipping": {
-        "passed": true,
-        "wdf_pending": false,
-        "normalized_rms_error_db": 7.582037237630925,
-        "peak_error_db": 8.43120122551942,
-        "spectral_error_db": 150.83491375785997
       },
-      "reactive/delay_simple/impulse": {
+      "tubes/cathode_follower_12ax7/sine": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": 0.0,
-        "peak_error_db": 0.0,
-        "spectral_error_db": 496.32373372953003
+        "normalized_rms_error_db": -0.28625205391645897,
+        "peak_error_db": -1.6380508763938906,
+        "spectral_error_db": 35.304375244701056
       },
-      "reactive/lc_resonant/resonant": {
+      "tubes/common_cathode_12at7/sine": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -44.851381829397766,
-        "peak_error_db": -23.431242298071705,
-        "spectral_error_db": 162.1296202500934
+        "normalized_rms_error_db": -0.012715520315556922,
+        "peak_error_db": -0.7054762543977154,
+        "spectral_error_db": 29.56458951582045
       },
-      "reactive/lc_resonant/sweep": {
+      "tubes/common_cathode_12at7/driven": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -5.322001348324758,
-        "peak_error_db": 5.367724432482058,
-        "spectral_error_db": 195.96442689407127
+        "normalized_rms_error_db": -0.08042248028946208,
+        "peak_error_db": -1.2979088089254052,
+        "spectral_error_db": 30.454550104561974
       },
-      "reactive/transformer_stepdown/sine": {
+      "tubes/common_cathode_12au7/sine": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -98.58533023428859,
-        "peak_error_db": -97.85723746454401,
-        "spectral_error_db": 0.00010219605022854239
+        "normalized_rms_error_db": -0.040852830983978364,
+        "peak_error_db": -0.4320605028913086,
+        "spectral_error_db": 33.0770709835849
       },
-      "reactive/transformer_stepdown/sweep": {
+      "tubes/common_cathode_12au7/driven": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -59.09539669642737,
-        "peak_error_db": -45.957608264664565,
-        "spectral_error_db": 0.06837809994598842
+        "normalized_rms_error_db": -0.12660186865044065,
+        "peak_error_db": -1.08954717739224,
+        "spectral_error_db": 35.26905194598034
       },
-      "reactive/transformer_stepup/sine": {
+      "tubes/common_cathode_12bh7/sine": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -90.65537720432707,
-        "peak_error_db": -90.16709784295938,
-        "spectral_error_db": 0.00025333650916437023
+        "normalized_rms_error_db": -0.060009825584065535,
+        "peak_error_db": -0.482480986822828,
+        "spectral_error_db": 33.376467958259376
       },
-      "stress/dc_stability/silence": {
+      "tubes/common_cathode_12bh7/driven": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -200.0,
-        "peak_error_db": -200.0,
-        "spectral_error_db": 0.0
+        "normalized_rms_error_db": -0.06392914211098229,
+        "peak_error_db": -0.48798461792385556,
+        "spectral_error_db": 33.47238407850247
       },
-      "tape/tape_head_saturation/clean": {
+      "tubes/single_ended_el34/sine": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -72.24152418112905,
-        "peak_error_db": -72.9180816020399,
-        "spectral_error_db": 0.1989314705208045
+        "normalized_rms_error_db": 2.1761431012158945,
+        "peak_error_db": 5.804187155135661,
+        "spectral_error_db": 81.42411602685712
       },
-      "tape/tape_head_saturation/saturated": {
+      "tubes/varimu_6386/sine": {
         "passed": true,
         "wdf_pending": false,
-        "normalized_rms_error_db": -69.62030860317263,
-        "peak_error_db": -69.7667969083507,
-        "spectral_error_db": 0.017818481719586998
+        "normalized_rms_error_db": -44.015524748652155,
+        "peak_error_db": -41.75885753141902,
+        "spectral_error_db": 0.010371032595202223
       }
     }
   }
