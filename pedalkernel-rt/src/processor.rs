@@ -53,7 +53,12 @@ impl Clone for Stage {
                 block: block.clone(),
                 ports: ports.clone(),
             },
-            _ => panic!("only blockwise recursive stages are cloneable"),
+            Stage::Wdf(s) => Stage::Wdf(s.clone()),
+            Stage::MultiNl(s) => Stage::MultiNl(s.clone()),
+            Stage::Iir(s) => Stage::Iir(s.clone()),
+            Stage::StateSpace(s) => Stage::StateSpace(s.clone()),
+            Stage::BlackFeedback(s) => Stage::BlackFeedback(s.clone()),
+            Stage::SerialDelayedFeedback(s) => Stage::SerialDelayedFeedback(s.clone()),
         }
     }
 }
@@ -936,6 +941,7 @@ static LATE_TRACE_COUNT: AtomicU64 = AtomicU64::new(0);
 
 /// Pre-computed mirror pot IDs (avoids format!() allocation on RT thread).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct MirrorPot {
     pub id: String,
     pub id_aw: String,
@@ -1228,6 +1234,7 @@ pub struct StageBinding {
 
 /// Control binding: maps a knob label to a parameter in the processing chain.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct ControlBinding {
     pub label: String,
     /// Primary / representative target (kept for back-compat with the many
@@ -1432,6 +1439,7 @@ pub enum ModulationTarget {
 /// The delay line is processed separately from the WDF tree:
 /// write once per sample, then read from each tap.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct DelayLineBinding {
     /// The ring-buffer delay line.
     pub delay_line: crate::elements::DelayLine,
@@ -1454,6 +1462,7 @@ pub struct DelayLineBinding {
 /// `bbd_wet_mix` being the wrong pattern). Bridged across the behavioral gap
 /// in the processor tick loop like the BBD/delay-line inserts.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct SpringBinding {
     /// The spring-reverb tank (dispersive allpass network).
     pub tank: crate::elements::SpringTank,
@@ -1474,6 +1483,7 @@ pub struct SpringBinding {
 /// `cv_node_id` from `node_signals` and maps it to frequency at 1 V/oct via
 /// `Vco::set_cv_pitch` — a float update to `phase_inc`, NO scattering recompute.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct VcoBinding {
     pub vco: crate::elements::Vco,
     /// Which waveform output to use (saw/tri/pulse).
@@ -1490,6 +1500,7 @@ pub struct VcoBinding {
 
 /// VCA runtime binding — amplitude modulation controlled by trigger envelope.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct VcaBinding {
     pub vca: crate::elements::Vca,
     /// ADSR envelope that gates the VCA.
@@ -1511,6 +1522,7 @@ pub struct VcaBinding {
 /// The output voltage follows: Vout = Aol * (Vp - Vm)
 /// For unity-gain buffers (neg tied to out), Vout ≈ Vp.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct OpAmpStage {
     /// The op-amp root element with Newton-Raphson solver.
     pub opamp: OpAmpRoot,
@@ -1521,6 +1533,7 @@ pub struct OpAmpStage {
 
 /// LFO binding in a compiled pedal.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct LfoBinding {
     pub lfo: crate::elements::Lfo,
     pub target: ModulationTarget,
@@ -1559,6 +1572,7 @@ pub enum EnvelopeTapSource {
 
 /// Envelope follower binding in a compiled pedal.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct EnvelopeBinding {
     pub envelope: crate::elements::EnvelopeFollower,
     pub target: ModulationTarget,
@@ -1783,6 +1797,7 @@ impl RailSaturation {
 ///
 /// Each `.pedal` file produces a unique processor with its own WDF tree topology,
 /// component values, and diode models — no hardcoded processor selection.
+#[derive(Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct CompiledPedal {
     /// All processing stages in signal-flow order. One vec, no index indirection.

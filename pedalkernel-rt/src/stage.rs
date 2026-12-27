@@ -829,6 +829,7 @@ mod adaa_tests {
 
 #[allow(dead_code)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub enum RootKind {
     DiodePair(DiodePairRoot),
     SingleDiode(DiodeRoot),
@@ -1189,6 +1190,7 @@ impl RootKind {
 /// with Rf||Cf feedback to output. Transfer function: V_out = -(Z_fb/Z_in) * V_in
 /// where Z_fb(s) = Rf/(1 + s·Rf·Cf) via bilinear transform.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct AllpassFeedback {
     /// Input resistance (R_ap) in the signal path before the JFET.
     pub r_ap: crate::Wave,
@@ -1211,6 +1213,7 @@ pub struct AllpassFeedback {
 /// The WDF tree still processes each sample to maintain the JFET's NR state,
 /// but the output comes from this IIR rather than the tree's root port voltage.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct AllpassDirect {
     /// Phase-shifting capacitor value (e.g., C_ap = 47nF).
     pub cap: crate::Wave,
@@ -1231,6 +1234,7 @@ pub struct AllpassDirect {
 /// Bilinear-transformed to a 2nd-order IIR:
 ///   y[n] = b0·x[n] + b1·x[n-1] + b2·x[n-2] - a1·y[n-1] - a2·y[n-2]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct ResonatorFeedback {
     /// IIR coefficients (normalized by a0).
     pub b0: crate::Wave,
@@ -1347,6 +1351,7 @@ impl ResonatorFeedback {
 /// V_out = V+ + R₂·(V+ − b₁) / R₁ − b₂
 /// ```
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct OpAmpWdfAdaptor {
     /// Zi subtree (input network for inverting, ground-leg for non-inverting).
     pub zi: DynNode,
@@ -1464,6 +1469,7 @@ impl OpAmpWdfAdaptor {
 }
 
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct WdfStage {
     pub tree: DynNode,
     /// Shared physical one-port state owned by this WDF stage's main tree.
@@ -1761,6 +1767,7 @@ pub struct WdfStage {
 
 /// Per-component gating state for controlled-resistor recomputes.
 /// See [`WdfStage::ctrl_resistance_drifted`].
+#[derive(Clone)]
 pub struct CtrlRecomputeGate {
     pub comp_id: String,
     /// Resistance encoded in the currently-applied scattering matrix /
@@ -1954,6 +1961,7 @@ impl WdfStage {
 
 /// Stored data for recomputing opamp adaptor scattering when pots change.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct OpAmpRecomputeData {
     pub mna: crate::tree::MnaSystem,
     pub port_pairs: Vec<WdfPortTerminals>,
@@ -1964,6 +1972,7 @@ pub struct OpAmpRecomputeData {
 /// Stores the element itself (for asymmetric time constant modeling)
 /// plus the fixed series resistance and DC feedback resistance for gain updates.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct InputPhotocoupler {
     pub comp_id: String,
     pub element: Photocoupler,
@@ -3943,6 +3952,7 @@ impl WdfStage {
 /// Raffensperger variable-mu triode. Used in PushPullStage where
 /// both types may appear.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub enum TubeRoot {
     Koren(TriodeRoot),
     VariMu(VariMuTriodeRoot),
@@ -4009,6 +4019,7 @@ impl TubeRoot {
 /// Used for circuits like the Fairchild 670 where push and pull triodes
 /// connect to opposite ends of a center-tapped output transformer.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct PushPullStage {
     /// WDF tree for push half (plate load + cathode passives).
     pub push_tree: DynNode,
@@ -4049,6 +4060,7 @@ pub struct PushPullStage {
 /// with the grid as a WDF port instead of a simple WDF tree. This allows
 /// coupling caps and grid stoppers to naturally AC-couple the signal.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct PushPullHalfAdaptor {
     pub adaptor: RTypeAdaptor,
     pub device: NlDeviceGroupKind,
@@ -4411,6 +4423,7 @@ use crate::elements::nonlinear::{PentodeThreePort, VariMuThreePort};
 /// `NlDeviceIv`, providing the I-V characteristic and its derivative.
 #[allow(dead_code)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub enum NlDeviceKind {
     Triode(TriodeRoot),
     VariMu(VariMuTriodeRoot),
@@ -4518,6 +4531,7 @@ impl NlDeviceGroupIv for NlDeviceKind {
 /// (e.g., a 3-port triode with grid and plate ports), or a single-port
 /// device adapted to the grouped interface for mixed-device solves.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub enum NlDeviceGroupKind {
     /// 3-port variable-mu triode (grid-cathode + plate-cathode).
     VariMuThreePort(VariMuThreePort),
@@ -4607,6 +4621,7 @@ pub struct DeviceIdentity {
 /// instead of treating each port independently. `identities[g]` (when present)
 /// names `groups[g]`'s physical component — same length/order as `groups`.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct MultiNlDeviceGroups {
     pub groups: Vec<NlDeviceGroupKind>,
     pub offsets: Vec<usize>,
@@ -4623,6 +4638,7 @@ pub struct MultiNlDeviceGroups {
 /// On pot change, we rebuild `WdfPort`s with current resistances, re-derive
 /// the scattering matrix, and update all sub-blocks.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct ScatteringRecomputeData {
     /// MNA system with fixed resistors stamped (no pots).
     pub mna: MnaSystem,
@@ -4720,6 +4736,7 @@ pub struct DeviceOpPoint {
 /// matrix and are the only parts needed during per-sample NR solving.
 /// They are recomputed together when pot values change.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct MultiNlScattering {
     /// NL-to-NL sub-block (n_nl × n_nl, row-major).
     pub s_nl: Vec<crate::Wave>,
@@ -4886,6 +4903,7 @@ pub struct StiffCapFold {
 /// - Darlington pairs
 /// - Long-tailed pairs
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct MultiNlStage {
     /// R-type adaptor containing the full scattering matrix.
     pub adaptor: RTypeAdaptor,
@@ -5437,6 +5455,7 @@ impl BiquadTable {
 }
 
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct IirStage {
     /// The biquad filter data (coefficients + history).
     pub iir: IirData,
@@ -5736,6 +5755,7 @@ impl IirStage {
 /// Pot binding: when Rf is a pot, `set_rf()` recomputes gain and updates
 /// the GBW coefficient for the new closed-loop bandwidth.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct BlackFeedbackStage {
     /// Feedback resistance (Ohms). Changes at runtime when pot sweeps.
     rf: crate::Wave,
@@ -5966,6 +5986,7 @@ impl BlackFeedbackStage {
 /// against the fully coupled ladder while preserving normal compiled-stage
 /// execution and control binding.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct SerialDelayedFeedbackStage {
     pub stages: Vec<WdfStage>,
     pub feedback_gain: crate::Wave,
@@ -6046,6 +6067,7 @@ impl SerialDelayedFeedbackStage {
 /// O(N²)/sample where N = number of states. Covers complex active filters
 /// (Klon stages, BB Preamp) that can't reduce to a biquad.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct StateSpaceStage {
     pub ss: StateSpaceData,
     /// Pre-allocated work buffer for state update (avoids per-sample allocation).
@@ -6370,6 +6392,7 @@ impl StateSpaceStage {
 }
 
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct StateSpaceData {
     /// State vector [V_nodes..., I_vs...] (n_states elements).
     pub x: Vec<crate::Wave>,
@@ -6406,6 +6429,7 @@ pub struct StateSpaceData {
 /// follower changes the OTA's bias current (Iabc), we recompute gm,
 /// delta-update the stored MNA, and re-derive the scattering matrix.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct LinearizedOtaData {
     /// OTA model parameters (iabc_max, vt, r_load).
     pub model: crate::elements::OtaModel,
@@ -8535,6 +8559,7 @@ impl MultiNlStage {
 /// output (CV) that modulates the main circuit's push-pull grid bias
 /// with a 1-sample feedback delay.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct SidechainProcessor {
     /// The compiled sidechain sub-circuit.
     pub circuit: crate::processor::CompiledPedal,
@@ -8572,6 +8597,7 @@ impl SidechainProcessor {
 /// (e.g. `rate: 1/64` sidechain detectors) process one sample every
 /// `rate_divisor` input samples and use linear interpolation to fill gaps.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct SubcircuitProcessor {
     /// The compiled sub-circuit.
     pub circuit: crate::processor::CompiledPedal,

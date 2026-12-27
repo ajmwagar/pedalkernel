@@ -146,6 +146,7 @@ impl UiMetrics {
 /// Used by the audio thread to compute RMS, peak, and tap tube/transformer state.
 /// Call `accumulate()` every sample, then `reduce()` every `block_size` samples.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct MetricsAccumulator {
     /// Block size for metric reduction (typically 128 or 256).
     block_size: usize,

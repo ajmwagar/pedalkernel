@@ -2411,6 +2411,7 @@ fn invert_matrix_equilibrated(matrix: &[crate::Wave], n: usize) -> Vec<crate::Wa
 /// scattering matrices. At runtime, binary search + linear interpolation replaces
 /// O(n³) matrix inversion with O(n²) lerp.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone)]
 pub struct ScatteringInterpolationTable {
     /// K log-spaced resistance values (ascending).
     resistances: Vec<crate::Wave>,

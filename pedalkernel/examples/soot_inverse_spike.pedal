@@ -1,0 +1,81 @@
+# SOOT core authored in PedalKernel DSL for cross-check vs ngspice oracle.
+# Topology/values transcribed from lob soot_core.py deck (freq-response/run_freq.py BASE).
+# Signal path only: LED/3PDT/jacks/DC omitted (not in audio path).
+# VA = 9V via 1N5817 schottky; VB = VA/2 divider. Pots 100k audio (log) taper.
+pedal "SOOT" {
+  supply 9V
+  components {
+    C1: cap(22n)
+    C4: cap(1n)
+    R1: resistor(1M)
+    R6: resistor(1k)
+    R2: resistor(1M)
+    U1: opamp(tl071)
+    C5: cap(100p)
+    R3: resistor(560)
+    C2: cap(4.7u)
+    R5: resistor(47)
+    C3: cap(2.2u)
+    Distortion: pot(100k, a)
+    R4: resistor(1k)
+    D1: diode(silicon)
+    D2: diode(silicon)
+    C7: cap(4.7u)
+    R7: resistor(1.5k)
+    C8: cap(3.3n)
+    Filter: pot(100k, a)
+    C9: cap(22n)
+    R8: resistor(1M)
+    Q1: njfet(2n5457)
+    R9: resistor(10k)
+    C10: cap(1u)
+    Volume: pot(100k, a)
+    D3: diode(schottky)
+    R11: resistor(100k)
+    R12: resistor(100k)
+    C11: cap(100u)
+    C12: cap(1u)
+  }
+  nets {
+    in -> C1.a, R1.a
+    R1.b -> gnd
+    C1.b -> R6.a
+    R6.b -> U1.pos, R2.a, C4.a
+    C4.b -> gnd
+    R2.b -> vbias
+    U1.neg -> R3.a, R5.a, Distortion.a, C5.a
+    R3.b -> C2.a
+    C2.b -> gnd
+    R5.b -> C3.a
+    C3.b -> gnd
+    Distortion.b -> U1.out
+    C5.b -> U1.out
+    U1.out -> R4.a
+    R4.b -> D1.b, D2.a, C7.a
+    D1.a -> gnd
+    D2.b -> gnd
+    C7.b -> R7.a
+    R7.b -> C8.a, Filter.a, C9.a
+    C8.b -> gnd
+    Filter.b -> gnd
+    C9.b -> Q1.gate, R8.a
+    R8.b -> vbias
+    Q1.drain -> vrail
+    Q1.source -> R9.a, C10.a
+    R9.b -> gnd
+    C10.b -> Volume.a
+    Volume.w -> out
+    Volume.b -> gnd
+    vcc -> D3.a
+    D3.b -> vrail, R11.a, C11.a
+    C11.b -> gnd
+    R11.b -> vbias, R12.a, C12.a
+    R12.b -> gnd
+    C12.b -> gnd
+  }
+  controls {
+    Distortion.position -> "Distortion" [0.0, 1.0] = 0.5
+    Filter.position -> "Filter" [0.0, 1.0] = 0.5
+    Volume.position -> "Volume" [0.0, 1.0] = 0.5
+  }
+}
