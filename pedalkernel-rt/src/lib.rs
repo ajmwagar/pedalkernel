@@ -124,9 +124,6 @@ pub mod processor;
 // ── Dynamic-state snapshot/restore (trial-step solvers) ──────────────────
 pub mod snapshot;
 
-// ── Inverse observer (unknown-input recovery) ────────────────────────────
-pub mod inverse;
-
 // ── Diagnostics: compile-time MNA/scattering snapshot (IPC Phase A) ───
 pub mod diag;
 
