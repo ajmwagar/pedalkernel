@@ -4781,9 +4781,29 @@ fn build_passive_rtype_stage(
         && input_node != graph.in_node
     {
         let d_in = super::signal_flow::bfs_distances_from_in_node(graph);
+        let mut swapped = false;
         if let (Some(&d_input), Some(&d_output)) = (d_in.get(&input_node), d_in.get(&output_node)) {
             if d_output < d_input {
                 core::mem::swap(&mut input_node, &mut output_node);
+                swapped = true;
+            }
+        }
+        if !swapped {
+            // The from-`in` BFS cannot cross an active device's control
+            // terminal (JFET gate -> drain is not a passive edge), so a
+            // coupling group downstream of a FET (Blues Driver C3) has
+            // no from-`in` distances and kept NodeId order — extracting
+            // at the drain and driving the downstream node, an identity
+            // that passes drain DC bias into the next op-amp stage.
+            // Orient by distance TO `out` instead: the output terminal
+            // must be the one closer to `out`.
+            let d_out = super::signal_flow::bfs_distances_from_node(graph, graph.out_node);
+            if let (Some(&d_input), Some(&d_output)) =
+                (d_out.get(&input_node), d_out.get(&output_node))
+            {
+                if d_input < d_output {
+                    core::mem::swap(&mut input_node, &mut output_node);
+                }
             }
         }
     }
@@ -5011,6 +5031,86 @@ fn build_passive_rtype_stage(
     } else {
         None
     };
+    // Downstream virtual-ground load for a DC-floating output boundary.
+    //
+    // A series coupling cap extracted as its own passive group
+    // (Blues Driver C3: Q1.drain -> C3 -> R4 -> U1.neg) has no DC path
+    // to ground inside the group, so the open-circuit extraction is the
+    // identity: the cap never charges and the upstream drain bias
+    // (5.7 V) is handed serially to the next stage, whose op-amp rail
+    // tanh then crushes the AC gain to ~1e-3 (pedal silent). Physically
+    // R4 terminates at U1's virtual ground, so stamp that external
+    // resistance as a load to ground at the output node. The series
+    // decomposition stays exact: passive stage = R4/(R4 + 1/sC),
+    // next stage = -Zf/R4, product = -Zf/(R4 + 1/sC).
+    {
+        let group_set: std::collections::HashSet<usize> = edge_indices.iter().copied().collect();
+        // DC path from output_node to ground through in-group resistors?
+        let mut seen: std::collections::HashSet<NodeId> = std::collections::HashSet::new();
+        let mut stack = vec![output_node];
+        let mut has_dc_path = is_ground(output_node);
+        while let Some(n) = stack.pop() {
+            if !seen.insert(n) {
+                continue;
+            }
+            for &eidx in edge_indices {
+                let e = &graph.edges[eidx];
+                let comp = &graph.components[e.comp_idx];
+                if comp.kind.resistance().is_none() && !comp.kind.is_pot() {
+                    continue;
+                }
+                let other = if e.node_a == n {
+                    e.node_b
+                } else if e.node_b == n {
+                    e.node_a
+                } else {
+                    continue;
+                };
+                if is_ground(other) {
+                    has_dc_path = true;
+                } else {
+                    stack.push(other);
+                }
+            }
+        }
+        // Only mid-chain coupling groups: at the global input the
+        // downstream stage's own pendant/MNA input network already
+        // models the coupling cap (TS808 MultiNL), and stamping the
+        // load there double-counts the HPF (RMS -23 -> -4.4 dB).
+        // Mid-chain (Blues C3 after the JFET drain) no downstream
+        // stage models it, and the DC bias must be blocked here.
+        if !has_dc_path && input_node != graph.in_node {
+            if let Some(out_idx) = node_to_mna(output_node, &nodes) {
+                for (eidx, e) in graph.edges.iter().enumerate() {
+                    if group_set.contains(&eidx) {
+                        continue;
+                    }
+                    let other = if e.node_a == output_node {
+                        e.node_b
+                    } else if e.node_b == output_node {
+                        e.node_a
+                    } else {
+                        continue;
+                    };
+                    let other_is_virtual_gnd = is_ground(other)
+                        || graph
+                            .nullor_pins
+                            .iter()
+                            .any(|p| p.neg_node == other || p.pos_node == other);
+                    if !other_is_virtual_gnd {
+                        continue;
+                    }
+                    let comp = &graph.components[e.comp_idx];
+                    if let Some(r) = comp.kind.resistance() {
+                        if r > 0.0 {
+                            mna.stamp_resistor(Some(out_idx), None, r as crate::Wave);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     let output_mna = node_to_mna(output_node, &nodes);
     let (scattering, vs_injection) = mna.derive_scattering_and_vs_injection(&ports, 0);
     let (extraction_coeffs, mut extraction_vs) =
@@ -7153,6 +7253,20 @@ pub(super) fn compute_group_terminals(
                         !group_edge_set.contains(eidx) && (e.node_a == t || e.node_b == t)
                     })
                     .map(|(_, e)| if e.node_a == t { e.node_b } else { e.node_a })
+                    // Shared RAIL destinations do not make two boundary nodes
+                    // one signal port: an op-amp neg pin (boundary via the
+                    // device's other internal edge, dest = pos/gnd) and the
+                    // op-amp out node (dest = clipping diodes to gnd) both
+                    // touch gnd, and merging on that dropped the true output
+                    // terminal, leaving neg as the stage "input" — Blues
+                    // Driver U1/U2 extracted with VS driving neg directly
+                    // (dc_gain = -Aol) and the pedal was silent.
+                    .filter(|&d| {
+                        d != graph.gnd_node
+                            && d != graph.vcc_node
+                            && !graph.supply_nodes.contains(&d)
+                            && !graph.ac_ground_nodes.contains(&d)
+                    })
                     .collect();
                 (t, dests)
             })

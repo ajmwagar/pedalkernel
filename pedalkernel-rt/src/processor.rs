@@ -657,6 +657,7 @@ mod tests {
             role: crate::stage::IirPotRole::Generic,
             feedback_r: 0.0,
             non_inverting: false,
+            taper: crate::pot_taper::PotTaper::B,
         });
         let mut stage = Stage::Iir(iir_stage);
 
@@ -671,6 +672,39 @@ mod tests {
         // filter instead of modeling this control.
         assert!((stage.as_iir().unwrap().iir.b_coeffs[0] - 1.0).abs() < 1e-9);
         assert!(!stage.set_control_pot("Tone", 0.5));
+    }
+
+    #[test]
+    fn iir_feedback_pot_uses_audio_taper_not_linear_position() {
+        // SOOT/RAT Distortion pot: 100k audio taper in IIR feedback.
+        // Noon resistance is taper(0.5)*100k = 9.18k, not 50k; the linear
+        // law made noon gain ~+5 dB hot vs NGSpice.
+        let iir = IirData::new(
+            alloc::vec![1.0, 0.0, 0.0],
+            alloc::vec![1.0, 0.0, 0.0],
+            48_000.0,
+        );
+        let mut iir_stage = IirStage::new(iir);
+        iir_stage.pot_bindings.push(IirPotBinding {
+            comp_id: "Distortion".to_string(),
+            max_r: 100_000.0,
+            fixed_series_r: 0.0,
+            ri: 10_000.0,
+            position: 0.0,
+            role: crate::stage::IirPotRole::Feedback,
+            feedback_r: 0.0,
+            non_inverting: false,
+            taper: crate::pot_taper::PotTaper::A,
+        });
+        iir_stage.set_pot("Distortion", 0.5);
+        let b0 = iir_stage.iir.b_coeffs[0];
+        assert!(
+            (b0 - (-0.918)).abs() < 0.01,
+            "noon DC gain should be -9.18k/10k = -0.918, got {b0:.4} \
+             (-5.0 would be the linear-position bug)"
+        );
+        iir_stage.set_pot("Distortion", 1.0);
+        assert!((iir_stage.iir.b_coeffs[0] - (-10.0)).abs() < 0.01);
     }
 
     #[test]
@@ -820,13 +854,18 @@ mod tests {
         let dc_gain = mna.dc_gain(0, Some(2));
         assert!((dc_gain - 1.0).abs() < 0.01, "MNA DC gain {dc_gain:.4} should be unity");
 
-        // Behavioural check: measure peak gain at a low and a high frequency.
-        let measure = |freq: crate::Wave| -> crate::Wave {
+        // Behavioural check: measure peak gain at a low and a high frequency,
+        // plus SIGNED correlation at low frequency. Peak alone cannot see an
+        // exact sign inversion — the Schur input-coupling sign bug produced
+        // correct magnitude with corr = -1 vs NGSpice on every reactive-active
+        // extraction circuit (sallen_key_lowpass etc. at ~6 dB RMS error).
+        let measure = |freq: crate::Wave| -> (crate::Wave, crate::Wave) {
             let n = (fs * 0.5) as usize;
             let mut x = alloc::vec![0.0; n_states];
             let mut work = alloc::vec![0.0; n_states];
             let mut previous_input = 0.0;
             let mut peak = 0.0 as crate::Wave;
+            let (mut dot, mut ei, mut eo) = (0.0, 0.0, 0.0);
             for i in 0..n {
                 let u = crate::math::sin(2.0 * crate::math::PI * freq * i as crate::Wave / fs);
                 for r in 0..n_states {
@@ -844,13 +883,21 @@ mod tests {
                 previous_input = u;
                 if i > n * 3 / 4 {
                     peak = peak.max(y.abs());
+                    dot += u * y;
+                    ei += u * u;
+                    eo += y * y;
                 }
             }
-            peak
+            (peak, dot / (ei.sqrt() * eo.sqrt()).max(1e-30))
         };
 
-        let g_low = measure(100.0);
-        let g_high = measure(15_000.0);
+        let (g_low, corr_low) = measure(100.0);
+        let (g_high, _) = measure(15_000.0);
+        assert!(
+            corr_low > 0.9,
+            "unity buffer output must be IN PHASE with input, corr={corr_low:.3} \
+             (corr ~ -1 is the Schur input-coupling sign bug)"
+        );
         // Low-freq passes (~unity), high-freq is rolled off by the RC.
         assert!(
             g_low > 0.7,

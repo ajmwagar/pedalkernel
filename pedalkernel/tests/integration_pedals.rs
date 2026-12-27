@@ -81,6 +81,29 @@ fn blues_driver_produces_output() {
 }
 
 #[test]
+fn blues_driver_small_signal_not_silent() {
+    // Regression: U1/U2 extracted with the input VS driving the op-amp
+    // neg pin directly (dc_gain = -Aol) and the C3 coupling group
+    // extracted backwards, passing Q1's 5.7 V drain bias into U1 whose
+    // rail tanh crushed AC gain ~1000x. At 0.05 amplitude the pedal
+    // measured out_peak = 1.1e-22; healthy small-signal output is
+    // within ~10 dB of the input at noon-ish controls.
+    let input = sine_at(1000.0, 0.05, 1.0, SAMPLE_RATE);
+    let output = compile_example_and_process(
+        "blues_driver.pedal",
+        &input,
+        SAMPLE_RATE,
+        &[("Gain", 0.5), ("Tone", 0.5), ("Level", 0.7)],
+    );
+    let tail = &output[output.len() / 2..];
+    let out_rms = rms(tail);
+    assert!(
+        out_rms > 0.005,
+        "Blues Driver small-signal output silent: rms={out_rms:.3e} for 0.05 amplitude input"
+    );
+}
+
+#[test]
 fn blues_driver_with_guitar() {
     let (guitar, _sr) = &*CLEAN_GUITAR;
     let input: Vec<f64> = guitar.iter().copied().take(48000).collect();
