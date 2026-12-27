@@ -1779,8 +1779,14 @@ impl MnaSystem {
         }
 
         // Build input coupling vectors from both G and C columns of the
-        // eliminated VS node. In continuous time: (G + sC)*X = 0. When
-        // X[vn] = U, node i gets current G[i,vn]*U + sC[i,vn]*U.
+        // eliminated VS node. In continuous time the MNA system is
+        // (G + sC)*X = 0 with X[vn] = U substituted, so the kept rows read
+        // (G_kept + sC_kept)*X_kept = -(G[:,vn] + sC[:,vn])*U: the column
+        // moves to the RHS with a NEGATIVE sign. (The positive sign here
+        // inverted every Schur/all-cap state-space stage exactly — correct
+        // magnitude, corr = -1 vs NGSpice; peak-only tests could not see it.
+        // Extraction suite: sallen_key_lowpass / mfb_highpass_controlled /
+        // active_feedback_treble_shelf all sat at ~6 dB RMS error = 2x diff.)
         // The G column (b_kept) is frequency-independent.
         // The C column (b_c_kept) creates the s-dependent (z-1) term
         // needed for HPF zeros.
@@ -1788,8 +1794,8 @@ impl MnaSystem {
         let mut b_c_kept = vec![0.0; n_kept];
         if let Some(vn) = vs_node {
             for (ri, &r) in kept_nodes.iter().enumerate() {
-                b_kept[ri] = self.g_matrix[r * n_nodes + vn];
-                b_c_kept[ri] = c_cap[r * n_nodes + vn];
+                b_kept[ri] = -self.g_matrix[r * n_nodes + vn];
+                b_c_kept[ri] = -c_cap[r * n_nodes + vn];
             }
         }
 
@@ -1825,13 +1831,14 @@ impl MnaSystem {
                 }
                 // Also include the VS node's contribution to the C row
                 if let Some(vn) = vs_node {
-                    // The VCVS C row references vs_node — this becomes part of b_kept
-                    // via the input substitution: C[vs, vs_node] * u contributes to output
+                    // The VCVS C row references vs_node — via the input
+                    // substitution the constraint C_kept*X + C[vs,vn]*U = 0
+                    // puts -C[vs,vn]*U on the RHS (same sign rule as above).
                     let c_vs_node = self.c_matrix[v * n_nodes + vn];
                     // This goes into the b vector for the vs row
                     b_kept.resize(n_aug_kept, 0.0);
                     b_c_kept.resize(n_aug_kept, 0.0);
-                    b_kept[n_kept + vi] += c_vs_node;
+                    b_kept[n_kept + vi] -= c_vs_node;
                 }
             }
             // D block
@@ -1973,15 +1980,17 @@ impl MnaSystem {
                 // Bilinear input coupling: two vectors for u[n+1] and u[n].
                 //
                 // From the continuous-time substitution X[vn] = U into the
-                // bilinear discretized system M·x[n+1] = N·x[n]:
-                //   b_M = G[i,vn] + 2fs·C[i,vn]  (couples to U[n+1])
-                //   b_N = G[i,vn] - 2fs·C[i,vn]  (couples to U[n])
+                // bilinear discretized system M·x[n+1] = N·x[n], with the
+                // eliminated column on the RHS negated (see b_kept above):
+                //   b_M = -(G[i,vn] + 2fs·C[i,vn])  (couples to U[n+1])
+                //   b_N = -(G[i,vn] - 2fs·C[i,vn])  (couples to U[n])
+                // b_g_red / b_c_red already carry that sign.
                 //
-                // DC check: b_M + b_N = 2·G[i,vn] → correct (proportional to G only).
-                // HPF check: b_M - b_N = 4fs·C[i,vn] → creates (z-1) zero for cap inputs.
+                // DC check: b_M + b_N = -2·G[i,vn] → correct (proportional to G only).
+                // HPF check: b_M - b_N = -4fs·C[i,vn] → creates (z-1) zero for cap inputs.
                 // Compute b_plus = M⁻¹·b_M_red and b_minus = M⁻¹·b_N_red
                 //
-                // b_M = G[i,vn] + 2fs·C[i,vn] and b_N = G[i,vn] - 2fs·C[i,vn] are
+                // b_M and b_N as formed below are
                 // already the complete bilinear input-coupling vectors after Schur
                 // reduction; no extra scale factor is needed or physically justified.
                 // (The old `b_scale = 2.0` heuristic was a stray copy from the
@@ -3260,6 +3269,21 @@ mod tests {
         output
     }
 
+    /// Signed correlation of output vs input over the settled tail.
+    /// Peak-gain assertions alone cannot see an exact sign inversion
+    /// (the Schur input-coupling sign bug: correct magnitude, corr = -1
+    /// vs NGSpice on every reactive-active extraction circuit).
+    fn settled_correlation(input: &[crate::Wave], output: &[crate::Wave]) -> crate::Wave {
+        let start = input.len() * 3 / 4;
+        let (mut dot, mut ei, mut eo) = (0.0, 0.0, 0.0);
+        for i in start..input.len() {
+            dot += input[i] * output[i];
+            ei += input[i] * input[i];
+            eo += output[i] * output[i];
+        }
+        dot / (ei.sqrt() * eo.sqrt()).max(1e-30)
+    }
+
     /// Inverting amplifier via state-space: V_in through Ri, Rf feedback,
     /// with a coupling cap. Should produce gain ≈ -Rf/Ri at low frequency.
     #[test]
@@ -3306,6 +3330,11 @@ mod tests {
             gain > 5.0 && gain < 15.0,
             "Inverting amp gain {gain:.2} should be near 10"
         );
+        let corr = settled_correlation(&input, &output);
+        assert!(
+            corr < -0.9,
+            "Inverting amp output must be anti-phase with input, corr={corr:.3}"
+        );
     }
 
     /// Unity buffer via state-space: should pass signal with gain ≈ 1.
@@ -3346,6 +3375,11 @@ mod tests {
             gain > 0.8 && gain < 1.2,
             "Unity buffer gain {gain:.4} should be near 1.0"
         );
+        let corr = settled_correlation(&input, &output);
+        assert!(
+            corr > 0.9,
+            "Unity buffer output must be in phase with input, corr={corr:.3}"
+        );
     }
 
     /// Non-inverting amp via state-space: gain = 1 + Rf/Ri.
@@ -3385,6 +3419,11 @@ mod tests {
         assert!(
             gain > 3.0 && gain < 7.0,
             "Non-inverting gain {gain:.2} should be near 5.0"
+        );
+        let corr = settled_correlation(&input, &output);
+        assert!(
+            corr > 0.9,
+            "Non-inverting amp output must be in phase with input, corr={corr:.3}"
         );
     }
 

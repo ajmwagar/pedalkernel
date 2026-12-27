@@ -554,6 +554,7 @@ fn extract_pot_bindings(
                 role,
                 feedback_r: feedback_r as crate::Wave,
                 non_inverting,
+                taper: pot.taper,
             });
         } else if let Some(r) = comp.kind.resistance() {
             // Only count non-pot feedback resistors as fixed_r

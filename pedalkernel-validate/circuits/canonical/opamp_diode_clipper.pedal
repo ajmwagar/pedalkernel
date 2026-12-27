@@ -3,6 +3,18 @@
 # Gain = -Rfb/Rin = -10 (limited by diode clipping at ~0.6V)
 # Tests op-amp + NR root in feedback loop
 # Oracle: SPICE primary
+#
+# AC-centered convention, matching the paired NGSpice deck
+# (spice-circuits/canonical/opamp_diode_clipper.spice): U1.pos = gnd, no
+# bias divider. The previous version biased pos at Vcc/2 = 4.5V with the
+# input DC-coupled at 0V, so 4.5V/10k = 450uA of DC flowed through the
+# feedback diodes, collapsing their dynamic resistance to ~100 ohm and
+# the AC gain to -rd/Rin ~= -0.01 — physically correct for that circuit,
+# but a different circuit from the oracle deck (which has no DC diode
+# current), so the output measured dead (-41..-56 dB vs golden). A real
+# single-supply pedal needs an input coupling cap with the bias divider;
+# that variant also revives the stage but is not what this canonical
+# fixture measures.
 
 pedal "Op-Amp Diode Clipper" {
   supply 9V
@@ -11,21 +23,16 @@ pedal "Op-Amp Diode Clipper" {
     R_fb: resistor(100k)
     D1: diode_pair(silicon)
     U1: opamp(tl072)
-    R_bias1: resistor(100k)
-    R_bias2: resistor(100k)
     RL: resistor(10k)
   }
   nets {
-    vcc -> R_bias1.a
-    R_bias1.b -> R_bias2.a
-    R_bias2.b -> gnd
     in -> R_in.a
     R_in.b -> U1.neg
     R_fb.a -> U1.neg
     R_fb.b -> U1.out
     D1.a -> U1.neg
     D1.b -> U1.out
-    U1.pos -> R_bias1.b
+    U1.pos -> gnd
     U1.out -> RL.a, out
     RL.b -> gnd
   }

@@ -5332,6 +5332,12 @@ pub struct IirPotBinding {
     pub feedback_r: crate::Wave,
     /// True when the op-amp topology is non-inverting.
     pub non_inverting: bool,
+    /// Pot taper law. Resistance is taper(position) * max_r, NOT
+    /// position * max_r: an audio-taper feedback pot at noon is 9.1% of
+    /// max_r (SOOT/RAT Distortion: 9.18k of 100k), and the linear law
+    /// made noon gain ~+5 dB hot vs NGSpice.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub taper: crate::pot_taper::PotTaper,
 }
 
 /// How an IIR stage's direct-form state relates to physical reactive one-ports.
@@ -5658,7 +5664,8 @@ impl IirStage {
             && self.iir.r_crit > 0.0
             && binding.role != IirPotRole::GroundLeg
         {
-            self.iir.r_fb = (binding.fixed_series_r + position * binding.max_r).max(1.0);
+            self.iir.r_fb =
+                (binding.fixed_series_r + binding.taper.apply(position) * binding.max_r).max(1.0);
             self.iir.recompute();
 
             if self.stored_gbw > 0.0 {
@@ -5672,7 +5679,8 @@ impl IirStage {
 
         if binding.role == IirPotRole::GroundLeg && binding.feedback_r > 0.0 {
             let gain_for = |pos: crate::Wave| {
-                let rg = (binding.fixed_series_r + pos * binding.max_r).max(1.0);
+                let rg =
+                    (binding.fixed_series_r + binding.taper.apply(pos) * binding.max_r).max(1.0);
                 if binding.non_inverting {
                     1.0 + binding.feedback_r / rg
                 } else {
@@ -5704,7 +5712,7 @@ impl IirStage {
             return;
         }
 
-        let rf = binding.fixed_series_r + position * binding.max_r;
+        let rf = binding.fixed_series_r + binding.taper.apply(position) * binding.max_r;
         let ri = binding.ri;
         let dc_gain = if ri > 0.0 { -(rf / ri) } else { -1.0 };
 

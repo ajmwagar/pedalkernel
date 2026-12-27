@@ -448,10 +448,27 @@ pub(super) fn build_mna(
             graph,
             &[graph.in_node, graph.out_node],
         );
+        // A nullor pos/neg pin can appear as a boundary terminal (the
+        // device's other internal edge leaves the group), but driving it
+        // directly bypasses the stage's input network and extracts
+        // open-loop gain (-Aol). It is only a valid injection point via
+        // the explicit nullor_neg_fallback below, when no real boundary
+        // terminal reaches the device.
+        let nullor_pin_nodes: Vec<NodeId> = graph
+            .nullor_pins
+            .iter()
+            .filter(|rec| {
+                edge_indices
+                    .iter()
+                    .any(|&eidx| graph.edges[eidx].comp_idx == rec.comp_idx)
+            })
+            .flat_map(|rec| [rec.pos_node, rec.neg_node])
+            .collect();
         terminals
             .iter()
             .copied()
             .filter(|&t| !is_signal_ref(t))
+            .filter(|t| !nullor_pin_nodes.contains(t))
             .filter_map(|t| node_to_mna(t).map(|idx| (t, idx)))
             .filter(|&(_, idx)| Some(idx) != out_terminal)
             .filter(|&(_, idx)| g_reachable_from_nullor(idx))

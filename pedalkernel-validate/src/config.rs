@@ -2615,16 +2615,22 @@ fn default_suites() -> BTreeMap<String, TestSuite> {
                             },
                         ],
                         pass_criteria: PassCriteria {
-                            // Measured 2026-06-15: linear RMS 0.0dB / Peak 0.8dB,
-                            // clipping RMS 0.1dB / Peak 1.2dB, sweep RMS 0.1dB / Peak 1.2dB.
-                            // Near-zero RMS, ~1dB peak offset from op-amp gain scaling.
-                            // Threshold = worst measured + 2dB margin = 2.1dB/3.2dB → 3.5dB peak.
-                            normalized_rms_error_db: Some(2.5),
-                            peak_error_db: Some(3.5),
-                            // THD: linear 7.82dB, clipping 22.2dB.
-                            // Clipping THD 22.2dB is a known op-amp feedback NL solver gap.
-                            // Gate at 25dB (clipping + 3dB margin) — covers both signals.
-                            thd_error_db: Some(25.0),
+                            // Measured 2026-12-27 after aligning the .pedal fixture
+                            // to the AC-centered NGSpice deck (pos=gnd; the old
+                            // Vcc/2 bias drove 450uA DC through the feedback
+                            // diodes and collapsed AC gain to ~-0.01, i.e. dead
+                            // output — and the old thresholds were calibrated on
+                            // that dead output, misreading 0.0dB RMS *error* as
+                            // near-zero error; 0dB error means error == signal).
+                            // Live: linear RMS -25.3/Peak -21.7, clipping
+                            // RMS -19.5/Peak -5.2, sweep RMS -9.5/Peak +5.0
+                            // (sweep peak is HF-end phase divergence at 20kHz).
+                            // Thresholds = worst measured + margin, tighter than
+                            // the dead-output calibration on RMS and THD.
+                            normalized_rms_error_db: Some(-6.0),
+                            peak_error_db: Some(6.5),
+                            // THD error measured 0.05dB linear / 0.00dB clipping.
+                            thd_error_db: Some(3.0),
                             ..Default::default()
                         },
                         warmup_trim_ms: None,

@@ -9,7 +9,7 @@
 
 use super::super::component::EdgeKind;
 use super::super::dyn_node::DynNode;
-use super::super::graph::{CircuitGraph, NodeId};
+use super::super::graph::{CircuitGraph, GraphEdge, NodeId};
 use super::super::stage::IirData;
 use super::mna_builder::build_mna;
 use pedalkernel_rt::boundary_math::MnaOnePort;
@@ -585,7 +585,16 @@ pub(in crate::compiler) fn build_biquad_table(
 ///
 /// Returns `None` if the circuit doesn't have the right structure.
 fn extract_feedback_r(edge_indices: &[usize], graph: &CircuitGraph) -> Option<FeedbackParams> {
-    // Find the VCVS edge → get neg and out nodes
+    // True bridged-T topology only:
+    //   neg --R1-- mid --R2-- out,  neg --C1-- gnd,  mid --C2-- gnd,
+    //   neg --Rf-- out.
+    // The previous loose detector (any 2 resistors touching neg/out +
+    // any 2 caps to ground anywhere in the group) misclassified
+    // ordinary op-amp gain stages whose ground leg is split into
+    // R/C branches (SOOT: neg-R3-C2-gnd and neg-R5-C3-gnd, feedback
+    // pot neg-out) as bridged-T resonators, replacing the MNA transfer
+    // with a cookbook band-pass (zeros at DC/Nyquist, poles ~267 Hz)
+    // and tying HF shape to the feedback-pot value on every set_pot.
     let vcvs_rec = graph.nullor_pins.iter().find(|rec| {
         edge_indices
             .iter()
@@ -594,39 +603,56 @@ fn extract_feedback_r(edge_indices: &[usize], graph: &CircuitGraph) -> Option<Fe
     let neg = vcvs_rec.neg_node;
     let out = vcvs_rec.out_node;
 
-    let mut rf = 0.0f64;
-    let mut r_series: Vec<f64> = Vec::new();
-    let mut c_shunt: Vec<f64> = Vec::new();
-
     let is_ground = |node: NodeId| -> bool {
         node == graph.gnd_node
             || graph.ac_ground_nodes.contains(&node)
             || graph.supply_nodes.contains(&node)
     };
+    let other = |e: &GraphEdge, n: NodeId| -> Option<NodeId> {
+        if e.node_a == n {
+            Some(e.node_b)
+        } else if e.node_b == n {
+            Some(e.node_a)
+        } else {
+            None
+        }
+    };
+
+    let mut rf = 0.0f64;
+    // Candidate series legs: (mid_node, r) for neg-mid and mid-out.
+    let mut neg_legs: Vec<(NodeId, f64)> = Vec::new();
+    let mut out_legs: Vec<(NodeId, f64)> = Vec::new();
+    let mut c_neg: Option<f64> = None;
+    let mut c_mid: Vec<(NodeId, f64)> = Vec::new();
 
     for &eidx in edge_indices {
         let e = &graph.edges[eidx];
         let comp = &graph.components[e.comp_idx];
-        let edge_kind = graph.effective_edge_kind(eidx);
-
-        let touches_neg = e.node_a == neg || e.node_b == neg;
-        let touches_out = e.node_a == out || e.node_b == out;
-        let touches_gnd = is_ground(e.node_a) || is_ground(e.node_b);
-
-        match edge_kind {
+        match graph.effective_edge_kind(eidx) {
             EdgeKind::Linear => {
                 if let Some(r) = comp.kind.resistance() {
-                    if touches_neg && touches_out {
+                    if other(e, neg) == Some(out) {
                         rf += r;
-                    } else if (touches_neg || touches_out) && !touches_gnd {
-                        r_series.push(r);
+                    } else if let Some(mid) = other(e, neg) {
+                        if !is_ground(mid) && mid != out {
+                            neg_legs.push((mid, r));
+                        }
+                    } else if let Some(mid) = other(e, out) {
+                        if !is_ground(mid) && mid != neg {
+                            out_legs.push((mid, r));
+                        }
                     }
                 }
             }
             EdgeKind::Reactive => {
                 if let Some(c) = comp.kind.capacitance() {
-                    if touches_gnd {
-                        c_shunt.push(c);
+                    if let Some(o) = other(e, neg) {
+                        if is_ground(o) {
+                            c_neg = Some(c);
+                        }
+                    } else if is_ground(e.node_a) || is_ground(e.node_b) {
+                        let node = if is_ground(e.node_a) { e.node_b } else { e.node_a };
+                        c_mid.push((node, c));
                     }
                 }
             }
@@ -634,21 +660,28 @@ fn extract_feedback_r(edge_indices: &[usize], graph: &CircuitGraph) -> Option<Fe
         }
     }
 
-    if rf <= 0.0 || r_series.len() < 2 || c_shunt.len() < 2 {
+    if rf <= 0.0 {
         return None;
     }
-
-    let r_product: f64 = r_series.iter().take(2).product();
-    let c_product: f64 = c_shunt.iter().take(2).product();
-    let f0 = 1.0 / (2.0 * std::f64::consts::PI * (r_product * c_product).sqrt());
-
-    let r_crit = r_series[0] + r_series[1] + r_series[0] * c_shunt[0] / c_shunt[1];
-
-    Some(FeedbackParams {
-        rf,
-        r_crit,
-        f0,
-        r_series: [r_series[0], r_series[1]],
-        c_shunt: [c_shunt[0], c_shunt[1]],
-    })
+    let c1 = c_neg?;
+    for &(mid, r1) in &neg_legs {
+        let Some(&(_, r2)) = out_legs.iter().find(|&&(m, _)| m == mid) else {
+            continue;
+        };
+        let Some(&(_, c2)) = c_mid.iter().find(|&&(m, _)| m == mid) else {
+            continue;
+        };
+        let r_product = r1 * r2;
+        let c_product = c1 * c2;
+        let f0 = 1.0 / (2.0 * std::f64::consts::PI * (r_product * c_product).sqrt());
+        let r_crit = r1 + r2 + r1 * c1 / c2;
+        return Some(FeedbackParams {
+            rf,
+            r_crit,
+            f0,
+            r_series: [r1, r2],
+            c_shunt: [c1, c2],
+        });
+    }
+    None
 }
