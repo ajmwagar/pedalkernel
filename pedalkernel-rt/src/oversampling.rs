@@ -243,6 +243,28 @@ impl Oversampler {
         last
     }
 
+    /// Capture half-band filter state into a flat snapshot buffer.
+    pub(crate) fn capture_state(&self, buf: &mut Vec<Wave>) {
+        for f in [&self.upsample_filter, &self.downsample_filter] {
+            for s in &f.state {
+                buf.extend_from_slice(s);
+            }
+        }
+    }
+
+    /// Restore half-band filter state from a flat snapshot cursor.
+    pub(crate) fn restore_state(
+        &mut self,
+        cur: &mut crate::snapshot::RestoreCursor<'_>,
+    ) -> Result<(), crate::snapshot::SnapshotError> {
+        for f in [&mut self.upsample_filter, &mut self.downsample_filter] {
+            for s in &mut f.state {
+                cur.take_slice(s)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Reset internal filter state.
     pub fn reset(&mut self) {
         self.upsample_filter.reset();

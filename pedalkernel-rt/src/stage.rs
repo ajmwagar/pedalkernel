@@ -12048,3 +12048,778 @@ mod blockwise_stage_tests {
         );
     }
 }
+
+// ── Dynamic-state snapshot (flat capture/restore) ────────────────────────
+//
+// See snapshot.rs for the contract. Capture order here must mirror
+// restore order exactly. Unsupported roots/devices/features return
+// SnapshotError::Unsupported so the pedal falls back to clone mode
+// rather than silently producing a wrong restore.
+
+use crate::snapshot::{
+    capture_runtime_state, push, push_bool, push_slice, push_usize, restore_runtime_state,
+    RestoreCursor, SnapshotError,
+};
+
+fn capture_fx(fx: &NonIdealFxState, buf: &mut Vec<crate::Wave>) {
+    push(buf, fx.gbw_coeff);
+    push(buf, fx.gbw_state);
+    push(buf, fx.max_dv);
+    push(buf, fx.prev_out);
+    push(buf, fx.v_rail_pos);
+    push(buf, fx.v_rail_neg);
+}
+
+fn restore_fx(
+    fx: &mut NonIdealFxState,
+    cur: &mut RestoreCursor<'_>,
+) -> Result<(), SnapshotError> {
+    fx.gbw_coeff = cur.take()?;
+    fx.gbw_state = cur.take()?;
+    fx.max_dv = cur.take()?;
+    fx.prev_out = cur.take()?;
+    fx.v_rail_pos = cur.take()?;
+    fx.v_rail_neg = cur.take()?;
+    Ok(())
+}
+
+fn capture_iir_data(d: &IirData, buf: &mut Vec<crate::Wave>) {
+    push_slice(buf, &d.b_coeffs);
+    push_slice(buf, &d.a_coeffs);
+    push_slice(buf, &d.x_hist);
+    push_slice(buf, &d.y_hist);
+    push(buf, d.r_series_product);
+    push(buf, d.c_shunt_product);
+    push(buf, d.r_fb);
+    push(buf, d.r_crit);
+}
+
+fn restore_iir_data(
+    d: &mut IirData,
+    cur: &mut RestoreCursor<'_>,
+) -> Result<(), SnapshotError> {
+    cur.take_slice(&mut d.b_coeffs)?;
+    cur.take_slice(&mut d.a_coeffs)?;
+    cur.take_slice(&mut d.x_hist)?;
+    cur.take_slice(&mut d.y_hist)?;
+    d.r_series_product = cur.take()?;
+    d.c_shunt_product = cur.take()?;
+    d.r_fb = cur.take()?;
+    d.r_crit = cur.take()?;
+    Ok(())
+}
+
+fn capture_ss_data(d: &StateSpaceData, buf: &mut Vec<crate::Wave>) {
+    push_slice(buf, &d.x);
+    push_slice(buf, &d.a_matrix);
+    push_slice(buf, &d.b_vector);
+    push_slice(buf, &d.c_vector);
+    push(buf, d.d_feedthrough);
+    push(buf, d.prev_output);
+}
+
+fn restore_ss_data(
+    d: &mut StateSpaceData,
+    cur: &mut RestoreCursor<'_>,
+) -> Result<(), SnapshotError> {
+    cur.take_slice(&mut d.x)?;
+    cur.take_slice(&mut d.a_matrix)?;
+    cur.take_slice(&mut d.b_vector)?;
+    cur.take_slice(&mut d.c_vector)?;
+    d.d_feedthrough = cur.take()?;
+    d.prev_output = cur.take()?;
+    Ok(())
+}
+
+fn capture_nr_workspace(
+    ws: &crate::elements::nonlinear::solver::NrWorkspace,
+    buf: &mut Vec<crate::Wave>,
+) {
+    push_slice(buf, &ws.f_vec);
+    push_slice(buf, &ws.jacobian);
+    push_slice(buf, &ws.currents);
+    push_slice(buf, &ws.derivatives);
+    push_slice(buf, &ws.rhs);
+    push_slice(buf, &ws.jac_copy);
+    push_slice(buf, &ws.b_nl);
+    push_slice(buf, &ws.dev_currents);
+    push_slice(buf, &ws.dev_jacobian);
+    push_slice(buf, &ws.full_dev_jac);
+    push_slice(buf, &ws.cached_sys_jac);
+    push_slice(buf, &ws.cached_currents);
+    push_bool(buf, ws.has_cached_jac);
+    push_slice(buf, &ws.v_trial);
+    push_slice(buf, &ws.ls_currents);
+    push_usize(buf, ws.frozen_failures as usize);
+    push_usize(buf, ws.iters_used);
+}
+
+fn restore_nr_workspace(
+    ws: &mut crate::elements::nonlinear::solver::NrWorkspace,
+    cur: &mut RestoreCursor<'_>,
+) -> Result<(), SnapshotError> {
+    cur.take_slice(&mut ws.f_vec)?;
+    cur.take_slice(&mut ws.jacobian)?;
+    cur.take_slice(&mut ws.currents)?;
+    cur.take_slice(&mut ws.derivatives)?;
+    cur.take_slice(&mut ws.rhs)?;
+    cur.take_slice(&mut ws.jac_copy)?;
+    cur.take_slice(&mut ws.b_nl)?;
+    cur.take_slice(&mut ws.dev_currents)?;
+    cur.take_slice(&mut ws.dev_jacobian)?;
+    cur.take_slice(&mut ws.full_dev_jac)?;
+    cur.take_slice(&mut ws.cached_sys_jac)?;
+    cur.take_slice(&mut ws.cached_currents)?;
+    ws.has_cached_jac = cur.take_bool()?;
+    cur.take_slice(&mut ws.v_trial)?;
+    cur.take_slice(&mut ws.ls_currents)?;
+    ws.frozen_failures = cur.take_usize()? as u8;
+    ws.iters_used = cur.take_usize()?;
+    Ok(())
+}
+
+impl RootKind {
+    pub(crate) fn capture_state(
+        &self,
+        buf: &mut Vec<crate::Wave>,
+    ) -> Result<(), SnapshotError> {
+        match self {
+            RootKind::DiodePair(r) => r.capture_state(buf),
+            RootKind::SingleDiode(r) => r.capture_state(buf),
+            RootKind::Zener(r) => r.capture_state(buf),
+            RootKind::ZenerPair(r) => r.capture_state(buf),
+            RootKind::Jfet(r) => r.capture_state(buf),
+            RootKind::OpAmp(r) => r.capture_state(buf),
+            RootKind::ExplicitDiodePair(_)
+            | RootKind::ExplicitSingleDiode(_)
+            | RootKind::Passthrough
+            | RootKind::ShortCircuit
+            | RootKind::VoltageSourceDriver
+            | RootKind::ResistiveTermination => {}
+            RootKind::CapacitorRoot { state, .. }
+            | RootKind::InductorRoot { state, .. } => push(buf, *state),
+            RootKind::PassiveRType {
+                scattering,
+                vs_injection,
+                children,
+                child_runtime_states,
+                extraction_coeffs,
+                extraction_vs,
+                needs_recompute,
+                port_vs_injections,
+                ..
+            } => {
+                push_slice(buf, scattering);
+                push_slice(buf, vs_injection);
+                push_slice(buf, extraction_coeffs);
+                push(buf, *extraction_vs);
+                push_bool(buf, *needs_recompute);
+                for (_, vec, coeff, current) in port_vs_injections {
+                    push_slice(buf, vec);
+                    push(buf, *coeff);
+                    push(buf, *current);
+                }
+                for c in children {
+                    c.capture_state(buf)?;
+                }
+                for s in child_runtime_states {
+                    capture_runtime_state(s, buf);
+                }
+            }
+            RootKind::JfetVr(_) => {
+                return Err(SnapshotError::Unsupported("JFET-VR root"));
+            }
+            RootKind::Triode(_)
+            | RootKind::VariMu(_)
+            | RootKind::Pentode(_)
+            | RootKind::Mosfet(_)
+            | RootKind::Bjt(_)
+            | RootKind::DiffPair(_)
+            | RootKind::Ota(_) => {
+                return Err(SnapshotError::Unsupported(
+                    "triode/pentode/mosfet/bjt/diffpair/ota root",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn restore_state(
+        &mut self,
+        cur: &mut RestoreCursor<'_>,
+    ) -> Result<(), SnapshotError> {
+        match self {
+            RootKind::DiodePair(r) => r.restore_state(cur)?,
+            RootKind::SingleDiode(r) => r.restore_state(cur)?,
+            RootKind::Zener(r) => r.restore_state(cur)?,
+            RootKind::ZenerPair(r) => r.restore_state(cur)?,
+            RootKind::Jfet(r) => r.restore_state(cur)?,
+            RootKind::OpAmp(r) => r.restore_state(cur)?,
+            RootKind::ExplicitDiodePair(_)
+            | RootKind::ExplicitSingleDiode(_)
+            | RootKind::Passthrough
+            | RootKind::ShortCircuit
+            | RootKind::VoltageSourceDriver
+            | RootKind::ResistiveTermination => {}
+            RootKind::CapacitorRoot { state, .. }
+            | RootKind::InductorRoot { state, .. } => *state = cur.take()?,
+            RootKind::PassiveRType {
+                scattering,
+                vs_injection,
+                children,
+                child_runtime_states,
+                extraction_coeffs,
+                extraction_vs,
+                needs_recompute,
+                port_vs_injections,
+                ..
+            } => {
+                cur.take_slice(scattering)?;
+                cur.take_slice(vs_injection)?;
+                cur.take_slice(extraction_coeffs)?;
+                *extraction_vs = cur.take()?;
+                *needs_recompute = cur.take_bool()?;
+                for (_, vec, coeff, current) in port_vs_injections.iter_mut() {
+                    cur.take_slice(vec)?;
+                    *coeff = cur.take()?;
+                    *current = cur.take()?;
+                }
+                for c in children.iter_mut() {
+                    c.restore_state(cur)?;
+                }
+                for s in child_runtime_states.iter_mut() {
+                    restore_runtime_state(s, cur)?;
+                }
+            }
+            RootKind::JfetVr(_)
+            | RootKind::Triode(_)
+            | RootKind::VariMu(_)
+            | RootKind::Pentode(_)
+            | RootKind::Mosfet(_)
+            | RootKind::Bjt(_)
+            | RootKind::DiffPair(_)
+            | RootKind::Ota(_) => {
+                return Err(SnapshotError::Unsupported("un-captured root"));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl NlDeviceKind {
+    pub(crate) fn capture_state(
+        &self,
+        buf: &mut Vec<crate::Wave>,
+    ) -> Result<(), SnapshotError> {
+        match self {
+            NlDeviceKind::Diode(r) => r.capture_state(buf),
+            NlDeviceKind::DiodePair(r) => r.capture_state(buf),
+            NlDeviceKind::Jfet(r) => r.capture_state(buf),
+            NlDeviceKind::ExplicitDiode(_) | NlDeviceKind::ExplicitDiodePair(_) => {}
+            NlDeviceKind::Triode(_)
+            | NlDeviceKind::VariMu(_)
+            | NlDeviceKind::Pentode(_)
+            | NlDeviceKind::Ota(_) => {
+                return Err(SnapshotError::Unsupported(
+                    "triode/pentode/ota NL device",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn restore_state(
+        &mut self,
+        cur: &mut RestoreCursor<'_>,
+    ) -> Result<(), SnapshotError> {
+        match self {
+            NlDeviceKind::Diode(r) => r.restore_state(cur)?,
+            NlDeviceKind::DiodePair(r) => r.restore_state(cur)?,
+            NlDeviceKind::Jfet(r) => r.restore_state(cur)?,
+            NlDeviceKind::ExplicitDiode(_) | NlDeviceKind::ExplicitDiodePair(_) => {}
+            NlDeviceKind::Triode(_)
+            | NlDeviceKind::VariMu(_)
+            | NlDeviceKind::Pentode(_)
+            | NlDeviceKind::Ota(_) => {
+                return Err(SnapshotError::Unsupported("un-captured NL device"));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl crate::processor::Stage {
+    pub(crate) fn capture_state(
+        &self,
+        buf: &mut Vec<crate::Wave>,
+    ) -> Result<(), SnapshotError> {
+        use crate::processor::Stage;
+        match self {
+            Stage::Wdf(s) => {
+                if !s.input_photocouplers.is_empty() {
+                    return Err(SnapshotError::Unsupported("input photocouplers"));
+                }
+                if s.convergence.is_some() {
+                    return Err(SnapshotError::Unsupported("convergence sum stage"));
+                }
+                s.tree.capture_state(buf)?;
+                capture_runtime_state(&s.runtime_state, buf);
+                s.root.capture_state(buf)?;
+                s.oversampler.capture_state(buf);
+                match &s.paired_opamp {
+                    Some(o) => {
+                        push_bool(buf, true);
+                        o.capture_state(buf);
+                    }
+                    None => push_bool(buf, false),
+                }
+                match &s.feedback_opamp {
+                    Some(o) => {
+                        push_bool(buf, true);
+                        o.capture_state(buf);
+                    }
+                    None => push_bool(buf, false),
+                }
+                match &s.allpass_feedback {
+                    Some(a) => {
+                        push_bool(buf, true);
+                        push(buf, a.x_prev);
+                        push(buf, a.y_prev);
+                    }
+                    None => push_bool(buf, false),
+                }
+                match &s.allpass_direct {
+                    Some(a) => {
+                        push_bool(buf, true);
+                        push(buf, a.x_prev);
+                        push(buf, a.y_prev);
+                    }
+                    None => push_bool(buf, false),
+                }
+                match &s.resonator_feedback {
+                    Some(r) => {
+                        push_bool(buf, true);
+                        push(buf, r.b0);
+                        push(buf, r.b1);
+                        push(buf, r.b2);
+                        push(buf, r.a1);
+                        push(buf, r.a2);
+                        push(buf, r.x1);
+                        push(buf, r.x2);
+                        push(buf, r.y1);
+                        push(buf, r.y2);
+                    }
+                    None => push_bool(buf, false),
+                }
+                match &s.dc_block {
+                    Some((a1, b0, y_prev, x_prev)) => {
+                        push_bool(buf, true);
+                        push(buf, *a1);
+                        push(buf, *b0);
+                        push(buf, *y_prev);
+                        push(buf, *x_prev);
+                    }
+                    None => push_bool(buf, false),
+                }
+                match &s.grid_dc_blocker {
+                    Some((x_prev, y_prev)) => {
+                        push_bool(buf, true);
+                        push(buf, *x_prev);
+                        push(buf, *y_prev);
+                    }
+                    None => push_bool(buf, false),
+                }
+                push(buf, s.prev_source_voltage);
+                push_usize(buf, s.vcc_dc_ramp as usize);
+                push_bool(buf, s.voice_active);
+                match &s.zf_child {
+                    Some(c) => {
+                        push_bool(buf, true);
+                        c.capture_state(buf)?;
+                    }
+                    None => push_bool(buf, false),
+                }
+                capture_runtime_state(&s.zf_child_runtime_state, buf);
+                match &s.zg_child {
+                    Some(c) => {
+                        push_bool(buf, true);
+                        c.capture_state(buf)?;
+                    }
+                    None => push_bool(buf, false),
+                }
+                capture_runtime_state(&s.zg_child_runtime_state, buf);
+                match &s.opamp_adaptor {
+                    Some(a) => {
+                        push_bool(buf, true);
+                        a.capture_state(buf);
+                    }
+                    None => push_bool(buf, false),
+                }
+                for c in &s.opamp_children {
+                    c.capture_state(buf)?;
+                }
+                for st in &s.opamp_child_runtime_states {
+                    capture_runtime_state(st, buf);
+                }
+                match &s.opamp_wdf_adaptor {
+                    Some(a) => {
+                        push_bool(buf, true);
+                        a.zi.capture_state(buf)?;
+                        capture_runtime_state(&a.zi_runtime_state, buf);
+                        a.zf.capture_state(buf)?;
+                        capture_runtime_state(&a.zf_runtime_state, buf);
+                        a.opamp.capture_state(buf);
+                        push(buf, a.gbw_state);
+                        push(buf, a.prev_out);
+                    }
+                    None => push_bool(buf, false),
+                }
+                for g in &s.ctrl_r_last_applied {
+                    push(buf, g.last_applied_r);
+                }
+                Ok(())
+            }
+            Stage::MultiNl(s) => {
+                if s.linearized_ota.is_some() {
+                    return Err(SnapshotError::Unsupported("linearized OTA stage"));
+                }
+                if s.stiff_fold.is_some() {
+                    return Err(SnapshotError::Unsupported("stiff-cap fold stage"));
+                }
+                if let Some(dg) = &s.device_groups {
+                    for g in &dg.groups {
+                        match g {
+                            NlDeviceGroupKind::SinglePort(d) => d.capture_state(buf)?,
+                            _ => {
+                                return Err(SnapshotError::Unsupported(
+                                    "grouped NL device (triode/pentode/BJT)",
+                                ));
+                            }
+                        }
+                    }
+                }
+                s.adaptor.capture_state(buf);
+                for d in &s.nl_devices {
+                    d.capture_state(buf)?;
+                }
+                push_slice(buf, &s.nl_port_resistances);
+                capture_runtime_state(&s.passive_runtime_state, buf);
+                for c in &s.pot_children {
+                    c.capture_state(buf)?;
+                }
+                push_slice(buf, &s.v_prev);
+                push_slice(buf, &s.v_prev_2);
+                push_slice(buf, &s.scattering.s_nl);
+                push_slice(buf, &s.scattering.s_nl_passive);
+                push_slice(buf, &s.scattering.s_nl_adapted);
+                s.oversampler.capture_state(buf);
+                push_bool(buf, s.recompute_pending);
+                push(buf, s.veb_bias_offset);
+                push(buf, s.feedback_scale);
+                match &s.feedback_opamp {
+                    Some(o) => {
+                        push_bool(buf, true);
+                        o.capture_state(buf);
+                    }
+                    None => push_bool(buf, false),
+                }
+                match &s.state_space {
+                    Some(d) => {
+                        push_bool(buf, true);
+                        capture_ss_data(d, buf);
+                    }
+                    None => push_bool(buf, false),
+                }
+                match &s.iir {
+                    Some(d) => {
+                        push_bool(buf, true);
+                        capture_iir_data(d, buf);
+                    }
+                    None => push_bool(buf, false),
+                }
+                push_slice(buf, &s.dc_bias);
+                push_slice(buf, &s.vcc_bias_all);
+                push_usize(buf, s.dc_ramp as usize);
+                push(buf, s.dc_blocker_x1);
+                push(buf, s.dc_blocker_y1);
+                push_bool(buf, s.dc_blocker_initialized);
+                capture_nr_workspace(&s.nr_workspace, buf);
+                push_slice(buf, &s.work_b_passive);
+                push_slice(buf, &s.work_known_a);
+                push_slice(buf, &s.work_b_all);
+                push_slice(buf, &s.work_a_all);
+                push_bool(buf, s.adaptive_x2);
+                push_usize(buf, s.subsample_counter as usize);
+                push_usize(buf, s.iteration_budget_remaining);
+                push(buf, s.prev_input);
+                push_slice(buf, &s.dc_servo_v_lp);
+                push_slice(buf, &s.dc_servo_corr);
+                Ok(())
+            }
+            Stage::Iir(s) => {
+                capture_iir_data(&s.iir, buf);
+                capture_runtime_state(&s.runtime_state, buf);
+                capture_fx(&s.fx_state, buf);
+                push(buf, s.stored_gbw);
+                for b in &s.pot_bindings {
+                    push(buf, b.position);
+                }
+                Ok(())
+            }
+            Stage::StateSpace(s) => {
+                capture_ss_data(&s.ss, buf);
+                push_slice(buf, &s.work);
+                push(buf, s.prev_input);
+                capture_runtime_state(&s.runtime_state, buf);
+                for b in &s.pot_bindings {
+                    push(buf, b.position);
+                    push(buf, b.conductance);
+                }
+                Ok(())
+            }
+            Stage::BlackFeedback(s) => {
+                push(buf, s.rf);
+                push(buf, s.ri);
+                capture_fx(&s.fx_state, buf);
+                push(buf, s.stored_gbw);
+                capture_runtime_state(&s.runtime_state, buf);
+                Ok(())
+            }
+            Stage::Blockwise(_) => {
+                Err(SnapshotError::Unsupported("Blockwise stage"))
+            }
+            Stage::KMethod { .. } => {
+                Err(SnapshotError::Unsupported("KMethod stage"))
+            }
+            Stage::SerialDelayedFeedback(_) => Err(SnapshotError::Unsupported(
+                "SerialDelayedFeedback stage",
+            )),
+        }
+    }
+
+    pub(crate) fn restore_state(
+        &mut self,
+        cur: &mut RestoreCursor<'_>,
+    ) -> Result<(), SnapshotError> {
+        use crate::processor::Stage;
+        match self {
+            Stage::Wdf(s) => {
+                s.tree.restore_state(cur)?;
+                restore_runtime_state(&mut s.runtime_state, cur)?;
+                s.root.restore_state(cur)?;
+                s.oversampler.restore_state(cur)?;
+                if cur.take_bool()? {
+                    match &mut s.paired_opamp {
+                        Some(o) => o.restore_state(cur)?,
+                        None => return Err(SnapshotError::ShapeMismatch),
+                    }
+                }
+                if cur.take_bool()? {
+                    match &mut s.feedback_opamp {
+                        Some(o) => o.restore_state(cur)?,
+                        None => return Err(SnapshotError::ShapeMismatch),
+                    }
+                }
+                if cur.take_bool()? {
+                    match &mut s.allpass_feedback {
+                        Some(a) => {
+                            a.x_prev = cur.take()?;
+                            a.y_prev = cur.take()?;
+                        }
+                        None => return Err(SnapshotError::ShapeMismatch),
+                    }
+                }
+                if cur.take_bool()? {
+                    match &mut s.allpass_direct {
+                        Some(a) => {
+                            a.x_prev = cur.take()?;
+                            a.y_prev = cur.take()?;
+                        }
+                        None => return Err(SnapshotError::ShapeMismatch),
+                    }
+                }
+                if cur.take_bool()? {
+                    match &mut s.resonator_feedback {
+                        Some(r) => {
+                            r.b0 = cur.take()?;
+                            r.b1 = cur.take()?;
+                            r.b2 = cur.take()?;
+                            r.a1 = cur.take()?;
+                            r.a2 = cur.take()?;
+                            r.x1 = cur.take()?;
+                            r.x2 = cur.take()?;
+                            r.y1 = cur.take()?;
+                            r.y2 = cur.take()?;
+                        }
+                        None => return Err(SnapshotError::ShapeMismatch),
+                    }
+                }
+                if cur.take_bool()? {
+                    let a1 = cur.take()?;
+                    let b0 = cur.take()?;
+                    let y_prev = cur.take()?;
+                    let x_prev = cur.take()?;
+                    s.dc_block = Some((a1, b0, y_prev, x_prev));
+                } else {
+                    s.dc_block = None;
+                }
+                if cur.take_bool()? {
+                    let x_prev = cur.take()?;
+                    let y_prev = cur.take()?;
+                    s.grid_dc_blocker = Some((x_prev, y_prev));
+                } else {
+                    s.grid_dc_blocker = None;
+                }
+                s.prev_source_voltage = cur.take()?;
+                s.vcc_dc_ramp = cur.take_usize()? as u32;
+                s.voice_active = cur.take_bool()?;
+                if cur.take_bool()? {
+                    match &mut s.zf_child {
+                        Some(c) => c.restore_state(cur)?,
+                        None => return Err(SnapshotError::ShapeMismatch),
+                    }
+                }
+                restore_runtime_state(&mut s.zf_child_runtime_state, cur)?;
+                if cur.take_bool()? {
+                    match &mut s.zg_child {
+                        Some(c) => c.restore_state(cur)?,
+                        None => return Err(SnapshotError::ShapeMismatch),
+                    }
+                }
+                restore_runtime_state(&mut s.zg_child_runtime_state, cur)?;
+                if cur.take_bool()? {
+                    match &mut s.opamp_adaptor {
+                        Some(a) => a.restore_state(cur)?,
+                        None => return Err(SnapshotError::ShapeMismatch),
+                    }
+                }
+                for c in &mut s.opamp_children {
+                    c.restore_state(cur)?;
+                }
+                for st in &mut s.opamp_child_runtime_states {
+                    restore_runtime_state(st, cur)?;
+                }
+                if cur.take_bool()? {
+                    match &mut s.opamp_wdf_adaptor {
+                        Some(a) => {
+                            a.zi.restore_state(cur)?;
+                            restore_runtime_state(&mut a.zi_runtime_state, cur)?;
+                            a.zf.restore_state(cur)?;
+                            restore_runtime_state(&mut a.zf_runtime_state, cur)?;
+                            a.opamp.restore_state(cur)?;
+                            a.gbw_state = cur.take()?;
+                            a.prev_out = cur.take()?;
+                        }
+                        None => return Err(SnapshotError::ShapeMismatch),
+                    }
+                }
+                for g in &mut s.ctrl_r_last_applied {
+                    g.last_applied_r = cur.take()?;
+                }
+                Ok(())
+            }
+            Stage::MultiNl(s) => {
+                if let Some(dg) = &mut s.device_groups {
+                    for g in &mut dg.groups {
+                        match g {
+                            NlDeviceGroupKind::SinglePort(d) => d.restore_state(cur)?,
+                            _ => {
+                                return Err(SnapshotError::Unsupported(
+                                    "grouped NL device",
+                                ));
+                            }
+                        }
+                    }
+                }
+                s.adaptor.restore_state(cur)?;
+                for d in &mut s.nl_devices {
+                    d.restore_state(cur)?;
+                }
+                cur.take_slice(&mut s.nl_port_resistances)?;
+                restore_runtime_state(&mut s.passive_runtime_state, cur)?;
+                for c in &mut s.pot_children {
+                    c.restore_state(cur)?;
+                }
+                cur.take_slice(&mut s.v_prev)?;
+                cur.take_slice(&mut s.v_prev_2)?;
+                cur.take_slice(&mut s.scattering.s_nl)?;
+                cur.take_slice(&mut s.scattering.s_nl_passive)?;
+                cur.take_slice(&mut s.scattering.s_nl_adapted)?;
+                s.oversampler.restore_state(cur)?;
+                s.recompute_pending = cur.take_bool()?;
+                s.veb_bias_offset = cur.take()?;
+                s.feedback_scale = cur.take()?;
+                if cur.take_bool()? {
+                    match &mut s.feedback_opamp {
+                        Some(o) => o.restore_state(cur)?,
+                        None => return Err(SnapshotError::ShapeMismatch),
+                    }
+                }
+                if cur.take_bool()? {
+                    match &mut s.state_space {
+                        Some(d) => restore_ss_data(d, cur)?,
+                        None => return Err(SnapshotError::ShapeMismatch),
+                    }
+                }
+                if cur.take_bool()? {
+                    match &mut s.iir {
+                        Some(d) => restore_iir_data(d, cur)?,
+                        None => return Err(SnapshotError::ShapeMismatch),
+                    }
+                }
+                cur.take_slice(&mut s.dc_bias)?;
+                cur.take_slice(&mut s.vcc_bias_all)?;
+                s.dc_ramp = cur.take_usize()? as u32;
+                s.dc_blocker_x1 = cur.take()?;
+                s.dc_blocker_y1 = cur.take()?;
+                s.dc_blocker_initialized = cur.take_bool()?;
+                restore_nr_workspace(&mut s.nr_workspace, cur)?;
+                cur.take_slice(&mut s.work_b_passive)?;
+                cur.take_slice(&mut s.work_known_a)?;
+                cur.take_slice(&mut s.work_b_all)?;
+                cur.take_slice(&mut s.work_a_all)?;
+                s.adaptive_x2 = cur.take_bool()?;
+                s.subsample_counter = cur.take_usize()? as u8;
+                s.iteration_budget_remaining = cur.take_usize()?;
+                s.prev_input = cur.take()?;
+                cur.take_slice(&mut s.dc_servo_v_lp)?;
+                cur.take_slice(&mut s.dc_servo_corr)?;
+                Ok(())
+            }
+            Stage::Iir(s) => {
+                restore_iir_data(&mut s.iir, cur)?;
+                restore_runtime_state(&mut s.runtime_state, cur)?;
+                restore_fx(&mut s.fx_state, cur)?;
+                s.stored_gbw = cur.take()?;
+                for b in &mut s.pot_bindings {
+                    b.position = cur.take()?;
+                }
+                Ok(())
+            }
+            Stage::StateSpace(s) => {
+                restore_ss_data(&mut s.ss, cur)?;
+                cur.take_slice(&mut s.work)?;
+                s.prev_input = cur.take()?;
+                restore_runtime_state(&mut s.runtime_state, cur)?;
+                for b in &mut s.pot_bindings {
+                    b.position = cur.take()?;
+                    b.conductance = cur.take()?;
+                }
+                Ok(())
+            }
+            Stage::BlackFeedback(s) => {
+                s.rf = cur.take()?;
+                s.ri = cur.take()?;
+                restore_fx(&mut s.fx_state, cur)?;
+                s.stored_gbw = cur.take()?;
+                restore_runtime_state(&mut s.runtime_state, cur)?;
+                Ok(())
+            }
+            Stage::Blockwise(_)
+            | Stage::KMethod { .. }
+            | Stage::SerialDelayedFeedback(_) => {
+                Err(SnapshotError::Unsupported("un-captured stage"))
+            }
+        }
+    }
+}

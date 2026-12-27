@@ -2131,3 +2131,180 @@ mod tests {
         );
     }
 }
+
+// ── Dynamic-state snapshot (flat capture/restore) ────────────────────────
+//
+// Captures adaptor wave caches (b1/b2/b_sec, dirty flags, rp/gamma which
+// a dynamic-leaf recompute during a trial could mutate) and leaf dynamic
+// state. Reactive one-port physical state lives in the owning stage's
+// RuntimeState, not here. Leaves with un-captured internal dynamics
+// (photocoupler, JFET-VR, JA magnetizing, tape head) return Unsupported
+// so the pedal-level snapshot falls back to clone mode.
+
+impl DynNode {
+    pub(crate) fn capture_state(
+        &self,
+        buf: &mut Vec<crate::Wave>,
+    ) -> Result<(), crate::snapshot::SnapshotError> {
+        use crate::snapshot::{push, push_bool, SnapshotError};
+        match self {
+            DynNode::Leaf(leaf) => match leaf {
+                LeafKind::Resistor(_) | LeafKind::OnePort { .. } => Ok(()),
+                LeafKind::LeakyCapacitor(l) => {
+                    push(buf, l.state);
+                    push(buf, l.da_state);
+                    Ok(())
+                }
+                LeafKind::VoltageSource(vs) => {
+                    push(buf, vs.voltage);
+                    Ok(())
+                }
+                LeafKind::Pot(p) => {
+                    push(buf, p.position);
+                    push(buf, p.rp);
+                    push(buf, p.last_a);
+                    Ok(())
+                }
+                LeafKind::SwitchedResistor(s) => {
+                    push(buf, s.position as crate::Wave);
+                    push(buf, s.rp);
+                    push(buf, s.last_a);
+                    Ok(())
+                }
+                LeafKind::UnitDelay(u) => {
+                    push(buf, u.state);
+                    push(buf, u.partner_state);
+                    Ok(())
+                }
+                LeafKind::Photocoupler(_) => {
+                    Err(SnapshotError::Unsupported("photocoupler leaf"))
+                }
+                LeafKind::JfetVr(_) => Err(SnapshotError::Unsupported("JFET-VR leaf")),
+                LeafKind::JaMagnetizing(_) => {
+                    Err(SnapshotError::Unsupported("JA magnetizing leaf"))
+                }
+                LeafKind::TapeHeadVoltage(_) => {
+                    Err(SnapshotError::Unsupported("tape head leaf"))
+                }
+            },
+            DynNode::Binary {
+                left,
+                right,
+                rp,
+                gamma,
+                b1,
+                b2,
+                dirty,
+                ..
+            } => {
+                push(buf, *rp);
+                push(buf, *gamma);
+                push(buf, *b1);
+                push(buf, *b2);
+                push_bool(buf, *dirty);
+                left.capture_state(buf)?;
+                right.capture_state(buf)
+            }
+            DynNode::Transformer {
+                secondary,
+                rp,
+                b_sec,
+                dirty,
+                ..
+            } => {
+                push(buf, *rp);
+                push(buf, *b_sec);
+                push_bool(buf, *dirty);
+                secondary.capture_state(buf)
+            }
+            DynNode::RType { adaptor, children } => {
+                adaptor.capture_state(buf);
+                for c in children {
+                    c.capture_state(buf)?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    pub(crate) fn restore_state(
+        &mut self,
+        cur: &mut crate::snapshot::RestoreCursor<'_>,
+    ) -> Result<(), crate::snapshot::SnapshotError> {
+        use crate::snapshot::SnapshotError;
+        match self {
+            DynNode::Leaf(leaf) => match leaf {
+                LeafKind::Resistor(_) | LeafKind::OnePort { .. } => Ok(()),
+                LeafKind::LeakyCapacitor(l) => {
+                    l.state = cur.take()?;
+                    l.da_state = cur.take()?;
+                    Ok(())
+                }
+                LeafKind::VoltageSource(vs) => {
+                    vs.voltage = cur.take()?;
+                    Ok(())
+                }
+                LeafKind::Pot(p) => {
+                    p.position = cur.take()?;
+                    p.rp = cur.take()?;
+                    p.last_a = cur.take()?;
+                    Ok(())
+                }
+                LeafKind::SwitchedResistor(s) => {
+                    s.position = cur.take()? as usize;
+                    s.rp = cur.take()?;
+                    s.last_a = cur.take()?;
+                    Ok(())
+                }
+                LeafKind::UnitDelay(u) => {
+                    u.state = cur.take()?;
+                    u.partner_state = cur.take()?;
+                    Ok(())
+                }
+                LeafKind::Photocoupler(_)
+                | LeafKind::JfetVr(_)
+                | LeafKind::JaMagnetizing(_)
+                | LeafKind::TapeHeadVoltage(_) => {
+                    Err(SnapshotError::Unsupported("un-captured leaf"))
+                }
+            },
+            DynNode::Binary {
+                left,
+                right,
+                rp,
+                gamma,
+                b1,
+                b2,
+                dirty,
+                ..
+            } => {
+                *rp = cur.take()?;
+                *gamma = cur.take()?;
+                *b1 = cur.take()?;
+                *b2 = cur.take()?;
+                *dirty = cur.take_bool()?;
+                left.restore_state(cur)?;
+                right.restore_state(cur)
+            }
+            DynNode::Transformer {
+                secondary,
+                rp,
+                b_sec,
+                dirty,
+                ..
+            } => {
+                *rp = cur.take()?;
+                *b_sec = cur.take()?;
+                *dirty = cur.take_bool()?;
+                secondary.restore_state(cur)
+            }
+            DynNode::RType { adaptor, children } => {
+                adaptor.restore_state(cur)?;
+                for c in children {
+                    c.restore_state(cur)?;
+                }
+                Ok(())
+            }
+        }
+    }
+}

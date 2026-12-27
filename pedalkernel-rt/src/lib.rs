@@ -121,6 +121,9 @@ pub mod glide;
 // ── Compiled pedal processor (audio pipeline) ────────────────────────
 pub mod processor;
 
+// ── Dynamic-state snapshot/restore (trial-step solvers) ──────────────────
+pub mod snapshot;
+
 // ── Diagnostics: compile-time MNA/scattering snapshot (IPC Phase A) ───
 pub mod diag;
 

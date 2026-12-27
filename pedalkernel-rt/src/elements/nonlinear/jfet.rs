@@ -551,3 +551,19 @@ mod reverse_vds_tests {
         }
     }
 }
+
+// ── Dynamic-state snapshot accessors ─────────────────────────────────────
+impl JfetRoot {
+    pub(crate) fn capture_state(&self, buf: &mut alloc::vec::Vec<crate::Wave>) {
+        crate::snapshot::push(buf, self.vgs);
+        crate::snapshot::push(buf, self.prev_v);
+    }
+    pub(crate) fn restore_state(
+        &mut self,
+        cur: &mut crate::snapshot::RestoreCursor<'_>,
+    ) -> Result<(), crate::snapshot::SnapshotError> {
+        self.vgs = cur.take()?;
+        self.prev_v = cur.take()?;
+        Ok(())
+    }
+}

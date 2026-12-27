@@ -113,6 +113,15 @@ pub struct InterstageLoading {
 }
 
 impl InterstageLoading {
+    /// Snapshot access to the one-pole loading filter state.
+    pub(crate) fn snapshot_lpf_state(&self) -> Wave {
+        self.lpf_state
+    }
+
+    pub(crate) fn restore_lpf_state(&mut self, v: Wave) {
+        self.lpf_state = v;
+    }
+
     /// Create a new interstage loading model.
     pub fn new(source: ImpedanceModel, load: ImpedanceModel, sample_rate: crate::Wave) -> Self {
         let mut s = Self {

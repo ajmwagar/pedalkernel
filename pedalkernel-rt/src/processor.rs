@@ -1797,7 +1797,6 @@ impl RailSaturation {
 ///
 /// Each `.pedal` file produces a unique processor with its own WDF tree topology,
 /// component values, and diode models — no hardcoded processor selection.
-#[derive(Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct CompiledPedal {
     /// All processing stages in signal-flow order. One vec, no index indirection.
@@ -1962,6 +1961,70 @@ pub struct CompiledPedal {
     /// Auto-init flag: cache_all_vs_pointers runs once on first process() call.
     #[cfg_attr(feature = "serde", serde(skip))]
     pub initialized: bool,
+}
+
+/// Manual `Clone`: identical to the derive except `diag_ring`, which is
+/// a single-producer handle over an mmap region and must never be
+/// duplicated — clones start with no diag ring attached. (The derive
+/// also failed to compile under the `diag` feature, since `RuntimeRing`
+/// is deliberately not `Clone`.) Metrics buffer `Arc` is shared, as
+/// with the derive.
+impl Clone for CompiledPedal {
+    fn clone(&self) -> Self {
+        Self {
+            stages: self.stages.clone(),
+            stage_route_plan: self.stage_route_plan.clone(),
+            push_pull_stages: self.push_pull_stages.clone(),
+            pre_gain: self.pre_gain.clone(),
+            output_gain: self.output_gain.clone(),
+            rail_saturation: self.rail_saturation.clone(),
+            rail_sat_oversampler: self.rail_sat_oversampler.clone(),
+            sample_rate: self.sample_rate.clone(),
+            controls: self.controls.clone(),
+            gain_range: self.gain_range.clone(),
+            supply_voltage: self.supply_voltage.clone(),
+            lfos: self.lfos.clone(),
+            envelopes: self.envelopes.clone(),
+            bbds: self.bbds.clone(),
+            delay_lines: self.delay_lines.clone(),
+            springs: self.springs.clone(),
+            vcos: self.vcos.clone(),
+            vcas: self.vcas.clone(),
+            thermal: self.thermal.clone(),
+            tolerance_seed: self.tolerance_seed.clone(),
+            oversampling: self.oversampling.clone(),
+            opamp_stages: self.opamp_stages.clone(),
+            power_supply: self.power_supply.clone(),
+            metrics_accumulator: self.metrics_accumulator.clone(),
+            metrics_buffer: self.metrics_buffer.clone(),
+            #[cfg(feature = "diag")]
+            diag_ring: None,
+            input_loading: self.input_loading.clone(),
+            output_loading: self.output_loading.clone(),
+            output_dc_block: self.output_dc_block.clone(),
+            sidechains: self.sidechains.clone(),
+            subcircuit_processors: self.subcircuit_processors.clone(),
+            subcircuit_routing: self.subcircuit_routing.clone(),
+            subcircuit_output_idx: self.subcircuit_output_idx.clone(),
+            subcircuit_outputs: self.subcircuit_outputs.clone(),
+            pot_smoothers: self.pot_smoothers.clone(),
+            wiper_dividers: self.wiper_dividers.clone(),
+            pot_mirrors: self.pot_mirrors.clone(),
+            base_grid_bias: self.base_grid_bias.clone(),
+            multi_nl_recompute_counter: self.multi_nl_recompute_counter.clone(),
+            node_signals: self.node_signals.clone(),
+            bbd_wet_mix: self.bbd_wet_mix.clone(),
+            bbd_mix_pot_id: self.bbd_mix_pot_id.clone(),
+            triggers: self.triggers.clone(),
+            original_passive_values: self.original_passive_values.clone(),
+            ports: self.ports.clone(),
+            port_values: self.port_values.clone(),
+            internal_ports: self.internal_ports.clone(),
+            boundary_loads: self.boundary_loads.clone(),
+            detector_led_coupling: self.detector_led_coupling.clone(),
+            initialized: self.initialized.clone(),
+        }
+    }
 }
 
 /// Gain-like control labels.
