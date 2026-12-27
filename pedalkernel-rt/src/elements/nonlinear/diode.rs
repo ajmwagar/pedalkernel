@@ -1270,3 +1270,25 @@ mod tests {
         }
     }
 }
+
+// ── Dynamic-state snapshot accessors (NR warm-start prev_v) ──────────────
+macro_rules! prev_v_snapshot {
+    ($ty:ty) => {
+        impl $ty {
+            pub(crate) fn capture_state(&self, buf: &mut alloc::vec::Vec<crate::Wave>) {
+                crate::snapshot::push(buf, self.prev_v);
+            }
+            pub(crate) fn restore_state(
+                &mut self,
+                cur: &mut crate::snapshot::RestoreCursor<'_>,
+            ) -> Result<(), crate::snapshot::SnapshotError> {
+                self.prev_v = cur.take()?;
+                Ok(())
+            }
+        }
+    };
+}
+prev_v_snapshot!(ZenerRoot);
+prev_v_snapshot!(ZenerPairRoot);
+prev_v_snapshot!(DiodePairRoot);
+prev_v_snapshot!(DiodeRoot);

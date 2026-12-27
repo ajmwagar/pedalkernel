@@ -991,3 +991,27 @@ mod tests {
         );
     }
 }
+
+// ── Dynamic-state snapshot accessors ─────────────────────────────────────
+impl OpAmpRoot {
+    pub(crate) fn capture_state(&self, buf: &mut alloc::vec::Vec<crate::Wave>) {
+        crate::snapshot::push(buf, self.vp);
+        crate::snapshot::push(buf, self.fx.gbw_state);
+        crate::snapshot::push(buf, self.fx.prev_out);
+        crate::snapshot::push(buf, self.fx.gbw_coeff);
+        crate::snapshot::push(buf, self.fx.max_dv);
+        crate::snapshot::push(buf, self.gbw_gain);
+    }
+    pub(crate) fn restore_state(
+        &mut self,
+        cur: &mut crate::snapshot::RestoreCursor<'_>,
+    ) -> Result<(), crate::snapshot::SnapshotError> {
+        self.vp = cur.take()?;
+        self.fx.gbw_state = cur.take()?;
+        self.fx.prev_out = cur.take()?;
+        self.fx.gbw_coeff = cur.take()?;
+        self.fx.max_dv = cur.take()?;
+        self.gbw_gain = cur.take()?;
+        Ok(())
+    }
+}

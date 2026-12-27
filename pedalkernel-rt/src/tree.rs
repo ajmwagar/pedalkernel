@@ -217,6 +217,28 @@ pub struct RTypeAdaptor {
 }
 
 impl RTypeAdaptor {
+    /// Capture dynamic state (cached child waves + scattering, which a
+    /// pot recompute during a trial could mutate) into a flat buffer.
+    pub(crate) fn capture_state(&self, buf: &mut alloc::vec::Vec<crate::Wave>) {
+        crate::snapshot::push(buf, self.port_resistance);
+        crate::snapshot::push_slice(buf, &self.power_scattering);
+        crate::snapshot::push_slice(buf, &self.sqrt_r);
+        crate::snapshot::push_slice(buf, &self.inv_sqrt_r);
+        crate::snapshot::push_slice(buf, &self.b_children);
+    }
+
+    pub(crate) fn restore_state(
+        &mut self,
+        cur: &mut crate::snapshot::RestoreCursor<'_>,
+    ) -> Result<(), crate::snapshot::SnapshotError> {
+        self.port_resistance = cur.take()?;
+        cur.take_slice(&mut self.power_scattering)?;
+        cur.take_slice(&mut self.sqrt_r)?;
+        cur.take_slice(&mut self.inv_sqrt_r)?;
+        cur.take_slice(&mut self.b_children)?;
+        Ok(())
+    }
+
     /// Create an R-type adaptor from a pre-computed scattering matrix.
     ///
     /// * `scattering_matrix` — NxN matrix in row-major order
